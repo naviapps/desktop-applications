@@ -7,11 +7,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DESKTOP_APPLICATIONS_ABI_VERSION 2u
+#define DESKTOP_APPLICATIONS_ABI_VERSION 3u
 
 typedef struct DesktopApplicationsBuffer DesktopApplicationsBuffer;
 
+typedef struct DesktopApplicationsObservation DesktopApplicationsObservation;
+
 typedef struct DesktopApplicationsResourceCache DesktopApplicationsResourceCache;
+
+typedef struct {
+  DesktopApplicationsObservation *owner;
+  DesktopApplicationsBuffer *failure;
+} DesktopApplicationsObservationStart;
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,7 +31,7 @@ uint32_t desktop_applications_abi_version(void);
 // Operation 4 accepts lifecycles, an optional identifier and ordered candidates
 // with lifecycle and optional identifier. Windows operations: running apps (10),
 // foreground app (11), process query (12), executable launch (13), activation
-// (14), termination (15) and observation snapshot (16).
+// (14) and termination (15). Use the observation owner for lifecycle polling.
 //
 // Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 // or `error`. Null indicates null/oversized input or a caught panic.
@@ -47,6 +54,29 @@ const uint8_t *desktop_applications_buffer_data(const DesktopApplicationsBuffer 
 // A nonnull pointer must be a live result returned by this library, released
 // exactly once. Null is accepted.
 void desktop_applications_buffer_free(DesktopApplicationsBuffer *buffer);
+
+// Starts one Windows observation by capturing its baseline. Input is `{}` or
+// `{"selection":{"lifecycles":[...],"identifier":...}}`. A result carries either
+// a live observer or an owned failure buffer. Both are null if the input pointer
+// or length is rejected, or a panic is caught. A start never emits events.
+//
+// # Safety
+// Input must address `length` readable bytes for the call. Destroy each
+// returned owner or free each failure buffer once.
+DesktopApplicationsObservationStart desktop_applications_observation_start(const uint8_t *input,
+                                                                           size_t length);
+
+// Samples once and returns owned ordered events or a typed failure. The
+// observer keeps the complete baseline and selector internally.
+//
+// # Safety
+// Owner must be null or live throughout the call. Release the returned buffer
+// exactly once after copying any borrowed data.
+DesktopApplicationsBuffer *desktop_applications_observation_poll(const DesktopApplicationsObservation *owner);
+
+// # Safety
+// Owner is null or exclusively owned, with no live or concurrent polls.
+void desktop_applications_observation_destroy(DesktopApplicationsObservation *owner);
 
 // Creates an independent cache; no native values or callbacks enter Rust.
 //

@@ -9,6 +9,7 @@ internal sealed record TargetRequest(ApplicationSnapshot Expected, ApplicationSn
 internal sealed record ReconcileRequest(ApplicationState Previous, ApplicationState Current,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EventSelection? Selection);
 internal sealed record EventSelection(ApplicationLifecycle[] Lifecycles, ApplicationIdentifier? Identifier);
+internal sealed record ObservationRequest(EventSelection? Selection);
 internal sealed record EmptyRequest;
 internal sealed record ProcessRequest(uint ProcessId);
 internal sealed record LaunchRequest(string Executable, IReadOnlyList<string> Arguments);
@@ -42,6 +43,7 @@ internal sealed class WindowsReply<T>
 [JsonSerializable(typeof(ApplicationIdentifier))]
 [JsonSerializable(typeof(TargetRequest))]
 [JsonSerializable(typeof(ReconcileRequest))]
+[JsonSerializable(typeof(ObservationRequest))]
 [JsonSerializable(typeof(EmptyRequest))]
 [JsonSerializable(typeof(ProcessRequest))]
 [JsonSerializable(typeof(LaunchRequest))]
@@ -52,7 +54,7 @@ internal sealed class WindowsReply<T>
 [JsonSerializable(typeof(NativeReply<ApplicationTargetValidationError?>))]
 [JsonSerializable(typeof(NativeReply<ApplicationReconciliation>))]
 [JsonSerializable(typeof(NativeReply<ResourceTransition>))]
-[JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationState>>))]
+[JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationEvent[]>>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationSnapshot[]>>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationSnapshot>>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<uint>>))]

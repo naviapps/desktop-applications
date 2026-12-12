@@ -88,7 +88,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The generated [C header](Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h) defines ABI 2.
+The generated [C header](Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h) defines ABI 3.
 Keep headers, managed bindings and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -98,6 +98,14 @@ when no result owner can be returned. Null indicates rejected null or oversized
 input, or a caught native panic. It is not a typed application rejection. A
 nonnull result contains either a `value` or an `error` JSON property. Windows
 operation results additionally carry a `result` or `failure` inside `value`, as used by the [.NET adapter](bindings/dotnet/README.md).
+
+Use `desktop_applications_observation_start`, `desktop_applications_observation_poll`
+and `desktop_applications_observation_destroy` for Windows lifecycle sampling.
+Start captures an independent baseline and returns an owner or an owned failure
+buffer. Poll returns an owned buffer containing only lifecycle events. These calls
+replace the ABI 2 snapshot operation 16. Portable reconciliation remains operation 3.
+Windows Rust samplers use `ObservationSampler::sample` for reusable sampling;
+`ApplicationEventSelector` now owns its selection and requires no lifetime parameter.
 
 `desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
 before calling `desktop_applications_buffer_free`, and free each nonnull owner

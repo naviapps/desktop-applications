@@ -163,18 +163,20 @@ pub struct ApplicationEvent {
 
 /// Selects lifecycle events using an optional identifier in its OS namespace.
 /// This also matches termination events, whose process may already be gone.
-pub struct ApplicationEventSelector<'a> {
-    lifecycles: &'a [Lifecycle],
+pub struct ApplicationEventSelector {
+    lifecycles: u8,
     identifier: Option<ApplicationIdentifier>,
 }
 
-impl<'a> ApplicationEventSelector<'a> {
+impl ApplicationEventSelector {
     pub fn new(
-        lifecycles: &'a [Lifecycle],
+        lifecycles: &[Lifecycle],
         identifier: Option<&ApplicationIdentifier>,
     ) -> Result<Self, ValidationError> {
         Ok(Self {
-            lifecycles,
+            lifecycles: lifecycles
+                .iter()
+                .fold(0, |mask, &lifecycle| mask | (1 << lifecycle as u8)),
             identifier: identifier
                 .map(ApplicationIdentifier::normalized)
                 .transpose()?,
@@ -194,7 +196,7 @@ impl<'a> ApplicationEventSelector<'a> {
         lifecycle: Lifecycle,
         identifier: Option<(IdentifierKind, &str)>,
     ) -> bool {
-        self.lifecycles.contains(&lifecycle)
+        self.lifecycles & (1 << lifecycle as u8) != 0
             && self
                 .identifier
                 .as_ref()
@@ -329,35 +331,78 @@ impl ApplicationState {
         let selector = selection
             .map(|(lifecycles, identifier)| ApplicationEventSelector::new(lifecycles, identifier))
             .transpose()?;
-        let mut events = Vec::new();
-        let mut record = |app: &IndexedApplication<'_>, lifecycle| {
-            if selector
-                .as_ref()
-                .is_none_or(|filter| filter.matches_parts(lifecycle, app.normalized_identifier))
-            {
-                events.push(ApplicationEvent {
-                    lifecycle,
-                    application: app.snapshot(lifecycle == Lifecycle::Terminated),
-                });
-            }
-        };
-        let focus_changed = self.frontmost != next.frontmost;
-        if focus_changed && let Some(identity) = self.frontmost {
-            record(&previous[&identity.process_id], Lifecycle::Deactivated);
-        }
-        for (sample, other, lifecycle) in [
-            (&previous, &current, Lifecycle::Terminated),
-            (&current, &previous, Lifecycle::Launched),
-        ] {
-            for app in sample.values() {
-                if !contains_process(other, app.application.identity) {
-                    record(app, lifecycle);
-                }
-            }
-        }
-        if focus_changed && let Some(identity) = next.frontmost {
-            record(&current[&identity.process_id], Lifecycle::Activated);
-        }
+        let events = lifecycle_events(
+            &previous,
+            &current,
+            self.frontmost,
+            next.frontmost,
+            selector.as_ref(),
+        );
         Ok((current, events))
     }
+}
+
+/// Retains one baseline and selector for a polling observer. Constructing an
+/// observation emits no events, and a rejected sample leaves its baseline intact.
+pub struct ApplicationObservation {
+    baseline: ApplicationState,
+    selector: Option<ApplicationEventSelector>,
+}
+
+impl ApplicationObservation {
+    pub fn new(baseline: ApplicationState, selector: Option<ApplicationEventSelector>) -> Self {
+        Self { baseline, selector }
+    }
+
+    pub fn advance(
+        &mut self,
+        current: ApplicationState,
+    ) -> Result<Vec<ApplicationEvent>, ValidationError> {
+        let events = lifecycle_events(
+            &self.baseline.indexed()?,
+            &current.indexed()?,
+            self.baseline.frontmost,
+            current.frontmost,
+            self.selector.as_ref(),
+        );
+        self.baseline = current;
+        Ok(events)
+    }
+}
+
+fn lifecycle_events(
+    previous: &IndexedApplications<'_>,
+    current: &IndexedApplications<'_>,
+    previous_focus: Option<ProcessIdentity>,
+    current_focus: Option<ProcessIdentity>,
+    selector: Option<&ApplicationEventSelector>,
+) -> Vec<ApplicationEvent> {
+    let mut events = Vec::new();
+    let mut record = |app: &IndexedApplication<'_>, lifecycle| {
+        if selector.is_none_or(|filter| filter.matches_parts(lifecycle, app.normalized_identifier))
+        {
+            events.push(ApplicationEvent {
+                lifecycle,
+                application: app.snapshot(lifecycle == Lifecycle::Terminated),
+            });
+        }
+    };
+    let focus_changed = previous_focus != current_focus;
+    if focus_changed && let Some(identity) = previous_focus {
+        record(&previous[&identity.process_id], Lifecycle::Deactivated);
+    }
+    for (sample, other, lifecycle) in [
+        (previous, current, Lifecycle::Terminated),
+        (current, previous, Lifecycle::Launched),
+    ] {
+        for app in sample.values() {
+            if !contains_process(other, app.application.identity) {
+                record(app, lifecycle);
+            }
+        }
+    }
+    if focus_changed && let Some(identity) = current_focus {
+        record(&current[&identity.process_id], Lifecycle::Activated);
+    }
+    events
 }

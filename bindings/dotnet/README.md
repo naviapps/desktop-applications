@@ -46,7 +46,7 @@ Console.WriteLine(identifier.Value);
 ```
 
 Keep the native library from `runtimes/<rid>/native/` in the consumer output.
-The package supplies ABI 2 as `libdesktop_applications.dylib` on macOS and
+The package supplies ABI 3 as `libdesktop_applications.dylib` on macOS and
 `desktop_applications.dll` on Windows. An ABI mismatch throws
 `InvalidOperationException`. An unpaired UTF-16 surrogate in a string input
 throws `ArgumentException` before the call reaches native code. Windows adapter
@@ -92,11 +92,12 @@ it does not use a shell or search `PATH`.
 
 ## Observe sampled lifecycle changes
 
-`ObserveAsync(interval, cancellationToken)` takes a baseline snapshot and emits
-subsequent reconciled transitions. It does not replay already running applications
-as initial launch events. The interval must be between 50 milliseconds and one
-day, inclusive. Transitions entirely between samples can be missed. Cancellation
-stops observation and does not terminate another application.
+`ObserveAsync(interval, cancellationToken)` starts a native observer with its own
+baseline. Rust keeps each sample and returns only subsequent reconciled
+transitions, so already running applications produce no initial launch events.
+The interval must be between 50 milliseconds and one day, inclusive. Transitions
+entirely between samples can be missed. Cancellation stops observation and does
+not terminate another application.
 
 ```csharp
 using NaviApps.DesktopApplications;

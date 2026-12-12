@@ -34,14 +34,14 @@ public sealed class ApplicationOperationException : Exception
 public sealed class WindowsApplicationManager
 {
     private static readonly EmptyRequest Empty = new();
-    private readonly Func<ApplicationState> sample;
+    private readonly Func<EventSelection?, IApplicationObservation> startObservation;
     private readonly TimeProvider clock;
 
-    public WindowsApplicationManager() : this(() => Call<EmptyRequest, ApplicationState>(16, Empty)) { }
+    public WindowsApplicationManager() : this(Native.StartObservation) { }
 
-    internal WindowsApplicationManager(Func<ApplicationState> sample, TimeProvider? clock = null)
+    internal WindowsApplicationManager(Func<EventSelection?, IApplicationObservation> startObservation, TimeProvider? clock = null)
     {
-        this.sample = sample;
+        this.startObservation = startObservation;
         this.clock = clock ?? TimeProvider.System;
     }
 
@@ -173,17 +173,23 @@ public sealed class WindowsApplicationManager
         if (lifecycles is { Length: 0 } || deadline?.HasElapsed == true) yield break;
         cancellationToken.ThrowIfCancellationRequested();
         var selection = lifecycles is null ? null : new EventSelection(lifecycles, identifier);
-        var previous = sample();
+        using var observation = startObservation(selection);
         using var timer = new PeriodicTimer(interval, clock);
         while (await WaitForNextSampleAsync(timer, deadline, cancellationToken).ConfigureAwait(false))
         {
             if (deadline?.HasElapsed == true) yield break;
-            var current = sample();
+            IReadOnlyList<ApplicationEvent> events;
+            try { events = observation.Poll(); }
+            catch (ArgumentException) when (cancellationToken.IsCancellationRequested || deadline?.HasElapsed == true)
+            {
+                // Sampling and reconciliation finish together in Rust. Cancellation or
+                // an elapsed deadline still takes precedence over a rejected sample.
+                cancellationToken.ThrowIfCancellationRequested();
+                yield break;
+            }
             cancellationToken.ThrowIfCancellationRequested();
             if (deadline?.HasElapsed == true) yield break;
-            var result = previous.Reconcile(current, selection);
-            previous = result.State;
-            foreach (var item in result.Events)
+            foreach (var item in events)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (deadline?.HasElapsed == true) yield break;

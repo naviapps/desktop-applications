@@ -12,7 +12,7 @@ public sealed class ApplicationEventTests
     [TestMethod]
     public async Task EmptyObservationFilterDoesNotSample()
     {
-        var inert = new WindowsApplicationManager(() => throw new AssertFailedException("Unexpected sample."));
+        var inert = CreateManager(() => throw new AssertFailedException("Unexpected sample."));
         await using var events = inert.ObserveAsync([], Interval).GetAsyncEnumerator();
         Assert.IsFalse(await events.MoveNextAsync());
     }
@@ -20,7 +20,7 @@ public sealed class ApplicationEventTests
     [TestMethod]
     public async Task ExpiredCancelledAndInvalidLaunchWaitsDoNotSample()
     {
-        var inert = new WindowsApplicationManager(() => throw new AssertFailedException("Unexpected sample."));
+        var inert = CreateManager(() => throw new AssertFailedException("Unexpected sample."));
         Assert.IsNull(await inert.WaitForApplicationLaunchAsync(Target, Interval, TimeSpan.Zero));
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
@@ -74,7 +74,7 @@ public sealed class ApplicationEventTests
     {
         var clock = new ObservationClock();
         var samples = 0;
-        var manager = new WindowsApplicationManager(() =>
+        var manager = CreateManager(() =>
         {
             if (samples++ == 0) return ApplicationState.Empty;
             clock.SetTimestamp(Budget.Ticks + ticksFromDeadline);
@@ -96,7 +96,7 @@ public sealed class ApplicationEventTests
     {
         var clock = new ObservationClock();
         var samples = 0;
-        var manager = new WindowsApplicationManager(() =>
+        var manager = CreateManager(() =>
         {
             samples++;
             if (samples == 2) clock.AdvanceTo(90.75);
@@ -121,7 +121,7 @@ public sealed class ApplicationEventTests
         var clock = new ObservationClock();
         using var stopped = new CancellationTokenSource();
         var samples = 0;
-        var manager = new WindowsApplicationManager(() =>
+        var manager = CreateManager(() =>
         {
             samples++;
             return ApplicationState.Empty;
@@ -138,15 +138,17 @@ public sealed class ApplicationEventTests
     }
 
     [TestMethod]
-    public async Task CancellationDuringSamplingWinsOverTheMatchingEvent()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CancellationDuringSamplingWinsOverThePollOutcome(bool invalid)
     {
         using var stopped = new CancellationTokenSource(Budget);
         var samples = 0;
-        var manager = new WindowsApplicationManager(() =>
+        var manager = CreateManager(() =>
         {
             if (samples++ == 0) return ApplicationState.Empty;
             stopped.Cancel();
-            return Previous;
+            return invalid ? new([First with { Identity = new(0, 100) }], null) : Previous;
         });
         Assert.IsNull(await manager.WaitForApplicationLaunchAsync(Target, Interval, TimeSpan.MaxValue, stopped.Token));
         Assert.AreEqual(2, samples);
@@ -155,6 +157,55 @@ public sealed class ApplicationEventTests
     private static WindowsApplicationManager Manager(params ApplicationState[] states)
     {
         var index = 0;
-        return new WindowsApplicationManager(() => states[Math.Min(index++, states.Length - 1)]);
+        return CreateManager(() => states[Math.Min(index++, states.Length - 1)]);
+    }
+
+    [TestMethod]
+    public async Task EnumeratorsReleaseIndependentObservationOwners()
+    {
+        var clock = new ObservationClock();
+        var owners = new List<FixtureObservation>();
+        var manager = new WindowsApplicationManager(selection =>
+        {
+            var owner = new FixtureObservation(() => Previous, selection);
+            owners.Add(owner);
+            return owner;
+        }, clock);
+        using var firstCancellation = new CancellationTokenSource();
+        using var secondCancellation = new CancellationTokenSource();
+        await using var first = manager.ObserveAsync(Interval).GetAsyncEnumerator(firstCancellation.Token);
+        await using var second = manager.ObserveAsync(Interval).GetAsyncEnumerator(secondCancellation.Token);
+        var firstPoll = first.MoveNextAsync().AsTask();
+        var secondPoll = second.MoveNextAsync().AsTask();
+        Assert.HasCount(2, owners);
+
+        firstCancellation.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await firstPoll);
+        Assert.IsTrue(owners[0].IsDisposed);
+        Assert.IsFalse(owners[1].IsDisposed);
+
+        secondCancellation.Cancel();
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await secondPoll);
+        Assert.IsTrue(owners[1].IsDisposed);
+        Assert.IsTrue(clock.IsIdle);
+    }
+
+    private static WindowsApplicationManager CreateManager(Func<ApplicationState> sample, TimeProvider? clock = null) =>
+        new(selection => new FixtureObservation(sample, selection), clock);
+
+    private sealed class FixtureObservation(Func<ApplicationState> sample, EventSelection? selection) : IApplicationObservation
+    {
+        private ApplicationState baseline = sample();
+        internal bool IsDisposed { get; private set; }
+
+        public IReadOnlyList<ApplicationEvent> Poll()
+        {
+            Assert.IsFalse(IsDisposed);
+            var reconciled = baseline.Reconcile(sample(), selection);
+            baseline = reconciled.State;
+            return reconciled.Events;
+        }
+
+        public void Dispose() => IsDisposed = true;
     }
 }

@@ -7,7 +7,9 @@ use desktop_applications::{
 use desktop_applications_windows as native;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::panic::{UnwindSafe, catch_unwind};
+mod observation;
 mod resource_cache;
+pub use observation::*;
 pub use resource_cache::*;
 
 #[cfg(test)]
@@ -15,7 +17,7 @@ mod transport_tests;
 
 pub struct Buffer(Vec<u8>);
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 2u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 3u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -41,6 +43,12 @@ struct Reconciliation {
 struct LifecycleSelection {
     lifecycles: Vec<Lifecycle>,
     identifier: Option<ApplicationIdentifier>,
+}
+
+impl LifecycleSelection {
+    fn parts(&self) -> (&[Lifecycle], Option<&ApplicationIdentifier>) {
+        (&self.lifecycles, self.identifier.as_ref())
+    }
 }
 
 #[derive(Serialize)]
@@ -73,12 +81,7 @@ fn query(operation: u32, input: &[u8]) -> Buffer {
             Ok(desktop_applications::validate_target(&target.expected, &target.actual).err())
         }),
         3 => process_request(input, |change: Reconciliation| {
-            let selection = change.selection.as_ref().map(|selection| {
-                (
-                    selection.lifecycles.as_slice(),
-                    selection.identifier.as_ref(),
-                )
-            });
+            let selection = change.selection.as_ref().map(LifecycleSelection::parts);
             let (state, events) = change
                 .previous
                 .reconcile_selected_owned(change.current, selection)
@@ -100,7 +103,7 @@ fn query(operation: u32, input: &[u8]) -> Buffer {
                 })
                 .collect::<Vec<_>>())
         }),
-        10..=16 => windows_query(operation, input),
+        10..=15 => windows_query(operation, input),
         _ => response::<()>(Err("Unknown operation".into())),
     }
 }
@@ -116,20 +119,22 @@ fn windows_query(_: u32, _: &[u8]) -> Buffer {
 struct Empty {}
 
 #[cfg(any(windows, test))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum WindowsOutcome<T> {
+    Result(T),
+    Failure(native::Error),
+}
+
+#[cfg(any(windows, test))]
 fn process_windows_request<Input: DeserializeOwned, Output: Serialize>(
     input: &[u8],
     operation: impl FnOnce(Input) -> Result<Output, native::Error>,
 ) -> Buffer {
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    enum Outcome<T> {
-        Result(T),
-        Failure(native::Error),
-    }
     process_request(input, |request| {
         Ok(match operation(request) {
-            Ok(value) => Outcome::Result(value),
-            Err(error) => Outcome::Failure(error),
+            Ok(value) => WindowsOutcome::Result(value),
+            Err(error) => WindowsOutcome::Failure(error),
         })
     })
 }
@@ -169,7 +174,6 @@ fn windows_query(operation: u32, input: &[u8]) -> Buffer {
                 native::terminate(&control.target, control.force)
             }
         }),
-        16 => process_windows_request(input, |_: Empty| native::observation_snapshot()),
         _ => response::<()>(Err("Unknown Windows operation".into())),
     }
 }
@@ -199,20 +203,29 @@ fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
     Buffer(serde_json::to_vec(&value).expect("serializable response"))
 }
 
-// The caller guarantees readability; the slice never outlives the callback.
 unsafe fn dispatch_request(
     input: *const u8,
     length: usize,
     request: impl FnOnce(&[u8]) -> Buffer + UnwindSafe,
 ) -> *mut Buffer {
-    if input.is_null() || length > 8 * 1024 * 1024 {
-        return std::ptr::null_mut();
+    unsafe {
+        dispatch_input(input, length, |bytes| {
+            Box::into_raw(Box::new(request(bytes)))
+        })
     }
-    catch_unwind(|| {
-        let bytes = unsafe { std::slice::from_raw_parts(input, length) };
-        Box::into_raw(Box::new(request(bytes)))
-    })
-    .unwrap_or(std::ptr::null_mut())
+}
+
+// The caller guarantees readability; the slice never outlives the callback.
+unsafe fn dispatch_input<T: Default>(
+    input: *const u8,
+    length: usize,
+    request: impl FnOnce(&[u8]) -> T + UnwindSafe,
+) -> T {
+    if input.is_null() || length > 8 * 1024 * 1024 {
+        return T::default();
+    }
+    catch_unwind(|| request(unsafe { std::slice::from_raw_parts(input, length) }))
+        .unwrap_or_default()
 }
 
 /// Operations: identifier normalization (1), recorded-target validation (2),
@@ -220,7 +233,7 @@ unsafe fn dispatch_request(
 /// Operation 4 accepts lifecycles, an optional identifier and ordered candidates
 /// with lifecycle and optional identifier. Windows operations: running apps (10),
 /// foreground app (11), process query (12), executable launch (13), activation
-/// (14), termination (15) and observation snapshot (16).
+/// (14) and termination (15). Use the observation owner for lifecycle polling.
 ///
 /// Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 /// or `error`. Null indicates null/oversized input or a caught panic.

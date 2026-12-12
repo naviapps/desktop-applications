@@ -53,6 +53,17 @@ int main(void) {
                   response);
     assert(strcmp(response, "{\"value\":[1,3]}") == 0);
 
+    DesktopApplicationsObservationStart rejected = desktop_applications_observation_start(NULL, 0);
+    assert(rejected.owner == NULL && rejected.failure == NULL);
+    const char invalid_observation[] = "{\"extra\":1}";
+    DesktopApplicationsObservationStart failed = desktop_applications_observation_start(
+        (const uint8_t *)invalid_observation, sizeof invalid_observation - 1);
+    assert(failed.owner == NULL);
+    copy_response(failed.failure, response);
+    assert(strstr(response, "\"error\":") != NULL);
+    assert(desktop_applications_observation_poll(NULL) == NULL);
+    desktop_applications_observation_destroy(NULL);
+
     DesktopApplicationsResourceCache *cache = desktop_applications_resource_cache_create();
     assert(cache != NULL);
     const char resolve[] =

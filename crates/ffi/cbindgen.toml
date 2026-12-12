@@ -11,4 +11,6 @@ documentation_style = "c99"
 
 [export.rename]
 Buffer = "DesktopApplicationsBuffer"
+Observation = "DesktopApplicationsObservation"
+ObservationStart = "DesktopApplicationsObservationStart"
 ResourceCache = "DesktopApplicationsResourceCache"

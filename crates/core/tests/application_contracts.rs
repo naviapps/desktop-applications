@@ -1,6 +1,7 @@
 use desktop_applications::{
-    ApplicationEvent, ApplicationEventSelector, ApplicationIdentifier, ApplicationSnapshot,
-    ApplicationState, IdentifierKind, Lifecycle, ProcessIdentity, ValidationError, validate_target,
+    ApplicationEvent, ApplicationEventSelector, ApplicationIdentifier, ApplicationObservation,
+    ApplicationSnapshot, ApplicationState, IdentifierKind, Lifecycle, ProcessIdentity,
+    ValidationError, validate_target,
 };
 use serde_json::json;
 
@@ -16,6 +17,42 @@ fn snapshot(pid: u32, start_time: u64) -> ApplicationSnapshot {
         }),
         display_name: None,
         terminated: false,
+    }
+}
+
+#[test]
+fn owned_observation_matches_portable_events_and_retains_its_baseline_on_rejection() {
+    let sample = |start_time, other| ApplicationState {
+        applications: vec![snapshot(43, other), snapshot(42, start_time)],
+        frontmost: Some(snapshot(42, start_time).identity),
+    };
+    let initial = sample(100, 80);
+    let mut invalid = sample(102, 82);
+    invalid.applications[0].identity.start_time = 0;
+    let mut unrelated = sample(104, 84);
+    unrelated.applications[1].identifier = None;
+    let lifecycles = [Lifecycle::Terminated, Lifecycle::Activated];
+    let identifier = initial.applications[1].identifier.as_ref();
+    let selection = Some((&lifecycles[..], identifier));
+    let mut observation = ApplicationObservation::new(
+        initial.clone(),
+        Some(ApplicationEventSelector::new(&lifecycles, identifier).unwrap()),
+    );
+    let mut baseline = initial.clone();
+    for next in [
+        initial.clone(),
+        sample(101, 81),
+        invalid,
+        unrelated,
+        sample(105, 85),
+    ] {
+        match baseline.reconcile_selected(&next, selection) {
+            Ok((state, events)) => {
+                assert_eq!(observation.advance(next), Ok(events));
+                baseline = state;
+            }
+            Err(error) => assert_eq!(observation.advance(next), Err(error)),
+        }
     }
 }
 

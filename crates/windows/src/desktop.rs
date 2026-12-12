@@ -221,16 +221,22 @@ fn foreground_sample<'a, T>(
     )
 }
 
-pub fn observation_snapshot() -> Result<ApplicationState, Error> {
-    let mut path = Vec::new();
-    let applications = running_applications_with_buffer(&mut path)?;
-    let frontmost = foreground_sample(&mut path, ProcessCapture::validated_identity)
-        .ok()
-        .filter(|identity| applications.iter().any(|app| app.identity == *identity));
-    Ok(ApplicationState {
-        applications,
-        frontmost,
-    })
+/// Samples one visible desktop without reallocating the process path scratch
+/// buffer for every poll. The observer owns the result and any prior baseline.
+#[derive(Default)]
+pub struct ObservationSampler(Vec<u16>);
+
+impl ObservationSampler {
+    pub fn sample(&mut self) -> Result<ApplicationState, Error> {
+        let applications = running_applications_with_buffer(&mut self.0)?;
+        let frontmost = foreground_sample(&mut self.0, ProcessCapture::validated_identity)
+            .ok()
+            .filter(|identity| applications.iter().any(|app| app.identity == *identity));
+        Ok(ApplicationState {
+            applications,
+            frontmost,
+        })
+    }
 }
 
 /// The process handle is retained for validation and the requested operation.
