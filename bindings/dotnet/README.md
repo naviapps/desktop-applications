@@ -152,7 +152,9 @@ which the caller disposes; invalidation and SDK disposal release only cached
 handles. There is no portable image encoding or macOS image conversion.
 Windows resource calls are synchronous and Windows-only. Hosts choose scheduling
 and call `Invalidate` after resource/theme changes not reflected in file size or
-creation/write times. Packaged/AUMID icon discovery remains outside this backend.
+creation/write times. Display names and icon sizes share one cache of up to 128
+installation and resource variants per `WindowsApplicationResources` instance.
+Packaged/AUMID icon discovery remains outside this backend.
 
 ```csharp
 using NaviApps.DesktopApplications;

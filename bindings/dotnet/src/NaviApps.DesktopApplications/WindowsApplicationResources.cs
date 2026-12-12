@@ -21,8 +21,7 @@ public sealed class WindowsApplicationIcon : SafeHandleZeroOrMinusOneIsInvalid
 public sealed class WindowsApplicationResources : IDisposable
 {
     private readonly object gate = new();
-    private readonly ApplicationResourceCache<string> names = new();
-    private readonly ApplicationResourceCache<WindowsApplicationIcon> icons = new();
+    private readonly ApplicationResourceCache<object> resources = new();
     private bool disposed;
 
     public string? GetDisplayName(string executable)
@@ -32,7 +31,7 @@ public sealed class WindowsApplicationResources : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var identity = Identity(executable, "displayName");
             if (identity is null) return null;
-            return names.Get(identity, () =>
+            return (string?)resources.Get(identity, () =>
             {
                 var description = FileVersionInfo.GetVersionInfo(executable).FileDescription;
                 return string.IsNullOrEmpty(description) ? Path.GetFileNameWithoutExtension(executable) : description;
@@ -49,7 +48,7 @@ public sealed class WindowsApplicationResources : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var identity = Identity(executable, small ? "icon:small" : "icon:large");
             if (identity is null) return null;
-            var cached = icons.Get(identity, () => LoadIcon(executable, small));
+            var cached = (WindowsApplicationIcon?)resources.Get(identity, () => LoadIcon(executable, small));
             if (cached is null) return null;
             var copy = CopyIcon(cached);
             return copy == IntPtr.Zero ? null : new WindowsApplicationIcon(copy);
@@ -62,8 +61,7 @@ public sealed class WindowsApplicationResources : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            names.Invalidate(identifier);
-            icons.Invalidate(identifier);
+            resources.Invalidate(identifier);
         }
     }
 
@@ -76,8 +74,7 @@ public sealed class WindowsApplicationResources : IDisposable
         var info = new FileInfo(executable);
         if (!info.Exists)
         {
-            names.Invalidate(identifier);
-            icons.Invalidate(identifier);
+            resources.Invalidate(identifier);
             return null;
         }
         var revision = FormattableString.Invariant($"{info.Length}:{info.LastWriteTimeUtc.Ticks}:{info.CreationTimeUtc.Ticks}");
@@ -108,8 +105,7 @@ public sealed class WindowsApplicationResources : IDisposable
         {
             if (disposed) return;
             disposed = true;
-            names.Dispose();
-            icons.Dispose();
+            resources.Dispose();
         }
     }
 

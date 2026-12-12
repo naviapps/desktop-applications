@@ -42,6 +42,25 @@ public sealed class ResourceCacheTests
     }
 
     [TestMethod]
+    public void MixedVariantsShareRecencyAndInvalidateTogether()
+    {
+        using var cache = new ApplicationResourceCache<object>();
+        var iconIdentity = Identity with { Variant = "icon:small:en" };
+        var icon = new OwnedResource();
+        cache.Get(iconIdentity, () => icon);
+        cache.Get(Identity, () => "Selected");
+        for (int index = 1; index < 128; index++)
+            cache.Get(Identity with { Location = $"/{index}.app" }, () => "Other");
+        Assert.IsTrue(icon.Disposed, "The icon and display names did not share a recency limit.");
+        var replacement = new OwnedResource();
+        cache.Get(iconIdentity, () => replacement);
+        cache.Get(Identity, () => "Selected");
+        cache.Invalidate(Identity.Identifier);
+        Assert.IsTrue(replacement.Disposed);
+        Assert.AreEqual("Reloaded", cache.Get(Identity, () => "Reloaded"));
+    }
+
+    [TestMethod]
     public void DisposalReleasesRetainedResources()
     {
         var cache = new ApplicationResourceCache<OwnedResource>();
