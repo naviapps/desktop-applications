@@ -14,11 +14,6 @@ internal sealed record EmptyRequest;
 internal sealed record ProcessRequest(uint ProcessId);
 internal sealed record LaunchRequest(string Executable, IReadOnlyList<string> Arguments);
 internal sealed record ControlRequest(ApplicationSnapshot Target, bool Force);
-internal sealed record ResolveResource(string Action, ApplicationResourceIdentity Resource);
-internal sealed record InvalidateResources(string Action, ApplicationIdentifier? Identifier);
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
-internal sealed record ResourceTransition(ulong? Generation, IReadOnlyList<ulong> EvictedGenerations);
-
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Skip)]
 internal sealed class NativeReply<T>
 {
@@ -48,12 +43,9 @@ internal sealed class WindowsReply<T>
 [JsonSerializable(typeof(ProcessRequest))]
 [JsonSerializable(typeof(LaunchRequest))]
 [JsonSerializable(typeof(ControlRequest))]
-[JsonSerializable(typeof(ResolveResource))]
-[JsonSerializable(typeof(InvalidateResources))]
 [JsonSerializable(typeof(NativeReply<ApplicationIdentifier>))]
 [JsonSerializable(typeof(NativeReply<ApplicationTargetValidationError?>))]
 [JsonSerializable(typeof(NativeReply<ApplicationReconciliation>))]
-[JsonSerializable(typeof(NativeReply<ResourceTransition>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationEvent[]>>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationSnapshot[]>>))]
 [JsonSerializable(typeof(NativeReply<WindowsReply<ApplicationSnapshot>>))]
@@ -76,10 +68,10 @@ internal sealed partial class ApplicationJson : JsonSerializerContext
 
     internal static JsonTypeInfo<T> Type<T>() => (JsonTypeInfo<T>)Wire.GetTypeInfo(typeof(T))!;
 
+    internal static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private sealed class ExactStringConverter : JsonConverter<string>
     {
-        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-
         public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             reader.GetString();
 

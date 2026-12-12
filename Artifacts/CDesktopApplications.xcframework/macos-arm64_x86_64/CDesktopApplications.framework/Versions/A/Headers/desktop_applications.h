@@ -7,7 +7,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DESKTOP_APPLICATIONS_ABI_VERSION 3u
+#define DESKTOP_APPLICATIONS_ABI_VERSION 4u
+
+#define DESKTOP_APPLICATIONS_CACHE_INVALID_INPUT -1
+
+#define DESKTOP_APPLICATIONS_CACHE_INVALID_IDENTIFIER -2
+
+#define DESKTOP_APPLICATIONS_CACHE_INVALID_RESOURCE -3
+
+#define DESKTOP_APPLICATIONS_CACHE_GENERATION_EXHAUSTED -4
 
 typedef struct DesktopApplicationsBuffer DesktopApplicationsBuffer;
 
@@ -19,6 +27,33 @@ typedef struct {
   DesktopApplicationsObservation *owner;
   DesktopApplicationsBuffer *failure;
 } DesktopApplicationsObservationStart;
+
+typedef struct {
+  // Zero when an error occurred.
+  uint64_t generation;
+  // Zero when there was no eviction.
+  uint64_t evicted_generation;
+  // Zero on success, or a negative DESKTOP_APPLICATIONS_CACHE error code.
+  int32_t status;
+} DesktopApplicationsResourceResolution;
+
+typedef struct {
+  const uint8_t *data;
+  size_t length;
+} DesktopApplicationsResourceText;
+
+typedef struct {
+  // Bundle (0), executable (1), or app user model (2).
+  uint32_t kind;
+  DesktopApplicationsResourceText value;
+} DesktopApplicationsResourceIdentifier;
+
+typedef struct {
+  DesktopApplicationsResourceIdentifier identifier;
+  DesktopApplicationsResourceText location;
+  DesktopApplicationsResourceText revision;
+  DesktopApplicationsResourceText variant;
+} DesktopApplicationsResourceIdentity;
 
 #ifdef __cplusplus
 extern "C" {
@@ -79,24 +114,33 @@ DesktopApplicationsBuffer *desktop_applications_observation_poll(const DesktopAp
 void desktop_applications_observation_destroy(DesktopApplicationsObservation *owner);
 
 // Creates an independent cache; no native values or callbacks enter Rust.
-//
-// The cache owns bounded resource identities and load generations.
 DesktopApplicationsResourceCache *desktop_applications_resource_cache_create(void);
 
-// Resolves resources, validates or admits load generations, or invalidates by
-// optional identifier (`resolve`, `validateLoad`, `admitLoad`, `invalidate`).
-// A response reports only `generation`, `evictedGenerations` and `loadIsCurrent`.
-// Detach evicted values before releasing them, since destructors may reenter the
-// cache. Retain loads once `admitLoad` confirms their generation. Missing values
-// are never admitted, and ready hits reuse their generation.
+// Resolves a resource from UTF-8 views with a combined limit of 8 MiB.
+// Retire the removed generation before releasing its value. A ready hit keeps
+// its generation. Only the cache's stored key outlives this call.
 //
 // # Safety
-// Owner stays live; input addresses length immutable readable bytes for this call.
-// The owned result uses the ordinary buffer view/free API. Null/oversized input
-// is rejected before mutation. No caller callback runs under the native lock.
-DesktopApplicationsBuffer *desktop_applications_resource_cache_query(const DesktopApplicationsResourceCache *owner,
-                                                                     const uint8_t *input,
-                                                                     size_t length);
+// The owner must be null or live. Identity must be null or readable and
+// immutable, including all its nonempty views, for the duration of the call.
+DesktopApplicationsResourceResolution desktop_applications_resource_cache_resolve(const DesktopApplicationsResourceCache *owner,
+                                                                                  const DesktopApplicationsResourceIdentity *resource);
+
+// Required capacity of the output buffer passed to cache invalidation.
+size_t desktop_applications_resource_cache_capacity(void);
+
+// Invalidates all matching resources, or the entire cache when identifier is
+// null. Returns the number of retired generations written in recency order,
+// or a negative cache error code. A short output buffer leaves the cache intact.
+//
+// # Safety
+// Owner must be null or live. Identifier can be null, or must be readable and
+// immutable with its nonempty UTF-8 view for the call. Output must be null or
+// point to capacity writable, aligned elements with no overlap with inputs.
+int32_t desktop_applications_resource_cache_invalidate(const DesktopApplicationsResourceCache *owner,
+                                                       const DesktopApplicationsResourceIdentifier *identifier,
+                                                       uint64_t *evicted,
+                                                       size_t capacity);
 
 // Checks a load generation without allocating a result buffer. Pass `0` before
 // loading and `1` to admit a loaded value. Returns `1` for current, `0` for

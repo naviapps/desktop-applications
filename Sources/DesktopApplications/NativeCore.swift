@@ -13,14 +13,6 @@ enum NativeCore {
     }
   }
 
-  static func resourceCacheQuery<Input: Encodable, Output: Decodable>(
-    _ cache: OpaquePointer, _ input: Input
-  ) throws -> Output {
-    try request(input) { bytes, count in
-      desktop_applications_resource_cache_query(cache, bytes, count)
-    }
-  }
-
   private static func request<Input: Encodable, Output: Decodable>(
     _ input: Input, send: (UnsafePointer<UInt8>?, Int) -> OpaquePointer?
   ) throws -> Output {

@@ -24,7 +24,7 @@ internal static partial class Native
     }
     private static void EnsureAbi()
     {
-        if (AbiVersion() != 3) throw new InvalidOperationException("Native ABI mismatch.");
+        if (AbiVersion() != 4) throw new InvalidOperationException("Native ABI mismatch.");
     }
     // The typed decoder consumes the borrowed span before the native owner is released.
     private static unsafe TResult Consume<TResult>(IntPtr owner, bool allowNull = false)

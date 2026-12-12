@@ -15,6 +15,23 @@ pub enum IdentifierKind {
     AppUserModel,
 }
 
+impl IdentifierKind {
+    fn normalized_spelling(self, value: &str) -> &str {
+        match self {
+            Self::Bundle => value.trim(),
+            _ => value,
+        }
+    }
+
+    fn normalized_value(self, value: &str) -> Result<&str, ValidationError> {
+        let value = self.normalized_spelling(value);
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return Err(ValidationError::InvalidIdentifier);
+        }
+        Ok(value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationIdentifier {
@@ -40,18 +57,11 @@ impl ApplicationIdentifier {
     }
 
     fn normalized_value(&self) -> Result<&str, ValidationError> {
-        let value = self.normalized_spelling();
-        if value.is_empty() || value.chars().any(char::is_control) {
-            return Err(ValidationError::InvalidIdentifier);
-        }
-        Ok(value)
+        self.kind.normalized_value(&self.value)
     }
 
     fn normalized_spelling(&self) -> &str {
-        match self.kind {
-            IdentifierKind::Bundle => self.value.trim(),
-            _ => &self.value,
-        }
+        self.kind.normalized_spelling(&self.value)
     }
 
     fn normalize_spelling(&mut self) {

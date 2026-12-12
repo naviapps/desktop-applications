@@ -27,9 +27,9 @@ public sealed class ApplicationResourceCache<T> : IDisposable where T : class
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var transition = Native.QueryResourceCache(owner, new ResolveResource("resolve", identity));
-            generation = transition.Generation ?? throw new InvalidOperationException("Native load generation missing.");
-            retired = Apply(transition);
+            var resolution = Native.ResolveResource(owner, identity);
+            generation = resolution.Generation;
+            retired = resolution.EvictedGeneration == 0 ? Array.Empty<IDisposable>() : Retire([resolution.EvictedGeneration]);
             // Resolve establishes a ready generation under this lock. Recheck only
             // after leaving it to release retired owners or admit a pending load.
             if (retired.Count == 0 && values.TryGetValue(generation, out var cached))
@@ -71,17 +71,19 @@ public sealed class ApplicationResourceCache<T> : IDisposable where T : class
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            retired = Apply(Native.QueryResourceCache(owner, new InvalidateResources("invalidate", identifier)));
+            Span<ulong> evicted = stackalloc ulong[Native.ResourceCacheCapacity()];
+            var count = Native.InvalidateResources(owner, identifier, evicted);
+            retired = Retire(evicted[..count]);
         }
         Release(retired);
     }
 
     // Detach retired owners before callbacks so reentrant work sees coherent state.
-    private IReadOnlyList<IDisposable> Apply(ResourceTransition transition)
+    private IReadOnlyList<IDisposable> Retire(ReadOnlySpan<ulong> generations)
     {
-        if (transition.EvictedGenerations.Count == 0) return Array.Empty<IDisposable>();
+        if (generations.IsEmpty) return Array.Empty<IDisposable>();
         var removed = new List<T>();
-        foreach (var generation in transition.EvictedGenerations)
+        foreach (var generation in generations)
             if (values.Remove(generation, out var value)) removed.Add(value);
         return RetireUnowned(removed);
     }

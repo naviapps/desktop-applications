@@ -36,15 +36,6 @@ public struct ApplicationResourceIdentity: Sendable, Hashable, Codable {
 /// decisions. Confine each instance to its adapter's executor. Missing values are
 /// retried; invalidation or replacement during a load discards its stale result.
 public final class ApplicationResourceCache<Value> {
-  private struct Action: Encodable {
-    let action: String
-    var resource: ApplicationResourceIdentity?
-    var identifier: ApplicationIdentifier?
-  }
-  private struct Transition: Decodable {
-    let generation: UInt64?
-    let evictedGenerations: [UInt64]
-  }
   private let owner: OpaquePointer
   private var values: [UInt64: Value] = [:]
 
@@ -59,14 +50,12 @@ public final class ApplicationResourceCache<Value> {
 
   public func value(for identity: ApplicationResourceIdentity, load: () -> Value?) throws -> Value?
   {
-    let transition = try query(Action(action: "resolve", resource: identity))
-    guard let generation = transition.generation else {
-      throw DesktopApplicationsError.nativeFailure
-    }
-    if !transition.evictedGenerations.isEmpty {
-      // Releasing evicted values can reenter the cache. Otherwise resolve has
-      // already established the current generation on this executor.
-      apply(transition)
+    let resolution = resolve(identity)
+    try Self.checkStatus(resolution.status)
+    let generation = resolution.generation
+    if resolution.evicted_generation != 0 {
+      // Releasing an evicted value can reenter the cache.
+      retire(CollectionOfOne(resolution.evicted_generation))
       guard try checkLoad(generation, admit: false) else { return nil }
     }
     if let value = values[generation] { return value }
@@ -80,21 +69,62 @@ public final class ApplicationResourceCache<Value> {
 
   /// Invalidates every installation/variant of an identifier, or all resources.
   public func invalidate(identifier: ApplicationIdentifier? = nil) throws {
-    apply(try query(Action(action: "invalidate", identifier: identifier)))
+    try withUnsafeTemporaryAllocation(
+      of: UInt64.self, capacity: desktop_applications_resource_cache_capacity()
+    ) { evicted in
+      let count: Int32
+      if let identifier {
+        count = withResourceIdentifier(identifier) { identifier in
+          var identifier = identifier
+          return desktop_applications_resource_cache_invalidate(
+            owner, &identifier, evicted.baseAddress, evicted.count)
+        }
+      } else {
+        count = desktop_applications_resource_cache_invalidate(
+          owner, nil, evicted.baseAddress, evicted.count)
+      }
+      try Self.checkStatus(min(0, count))
+      retire(evicted.prefix(Int(count)))
+    }
   }
 
-  private func query(_ action: Action) throws -> Transition {
-    try NativeCore.resourceCacheQuery(owner, action)
+  private func resolve(_ identity: ApplicationResourceIdentity)
+    -> DesktopApplicationsResourceResolution
+  {
+    withResourceIdentifier(identity.identifier) { identifier in
+      withResourceText(identity.location) { location in
+        withResourceText(identity.revision) { revision in
+          withResourceText(identity.variant) { variant in
+            var resource = DesktopApplicationsResourceIdentity(
+              identifier: identifier, location: location, revision: revision, variant: variant)
+            return desktop_applications_resource_cache_resolve(owner, &resource)
+          }
+        }
+      }
+    }
   }
 
-  private func apply(_ transition: Transition) {
-    guard !transition.evictedGenerations.isEmpty else { return }
+  private func retire(_ generations: some Collection<UInt64>) {
+    guard !generations.isEmpty else { return }
     var retired: [Value] = []
     // Finish mutation before releasing objects whose deinitializers may reenter.
-    for generation in transition.evictedGenerations {
+    for generation in generations {
       if let value = values.removeValue(forKey: generation) { retired.append(value) }
     }
     withExtendedLifetime(retired) {}
+  }
+
+  private static func checkStatus(_ status: Int32) throws {
+    switch status {
+    case 0: return
+    case DESKTOP_APPLICATIONS_CACHE_INVALID_IDENTIFIER:
+      throw DesktopApplicationsError.invalidInput("InvalidIdentifier")
+    case DESKTOP_APPLICATIONS_CACHE_INVALID_RESOURCE:
+      throw DesktopApplicationsError.invalidInput("InvalidResource")
+    case DESKTOP_APPLICATIONS_CACHE_GENERATION_EXHAUSTED:
+      throw DesktopApplicationsError.invalidInput("GenerationExhausted")
+    default: throw DesktopApplicationsError.nativeFailure
+    }
   }
 
   private func checkLoad(_ generation: UInt64, admit: Bool) throws -> Bool {
@@ -103,5 +133,28 @@ public final class ApplicationResourceCache<Value> {
     case 1: true
     default: throw DesktopApplicationsError.nativeFailure
     }
+  }
+}
+
+private func withResourceText<Result>(
+  _ text: String, _ body: (DesktopApplicationsResourceText) -> Result
+) -> Result {
+  var text = text
+  return text.withUTF8 {
+    body(DesktopApplicationsResourceText(data: $0.baseAddress, length: $0.count))
+  }
+}
+
+private func withResourceIdentifier<Result>(
+  _ identifier: ApplicationIdentifier, _ body: (DesktopApplicationsResourceIdentifier) -> Result
+) -> Result {
+  let kind: UInt32 =
+    switch identifier.kind {
+    case .bundle: 0
+    case .executable: 1
+    case .appUserModel: 2
+    }
+  return withResourceText(identifier.value) {
+    body(DesktopApplicationsResourceIdentifier(kind: kind, value: $0))
   }
 }

@@ -88,7 +88,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The generated [C header](Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h) defines ABI 3.
+The generated [C header](Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h) defines ABI 4.
 Keep headers, managed bindings and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -110,12 +110,21 @@ Windows Rust samplers use `ObservationSampler::sample` for reusable sampling;
 `desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
 before calling `desktop_applications_buffer_free`, and free each nonnull owner
 exactly once. Keep an independent resource-cache owner alive for all its queries;
-destroy it only with exclusive ownership and no concurrent/live queries. Cache
-transitions contain generations and eviction deltas; detach retained values
-before releasing objects whose destructors may reenter the adapter.
-`desktop_applications_resource_cache_check_load` validates or admits a generation
-and returns its status directly. The
-[C client](fixtures/consumers/c/main.c) exercises ownership on macOS and Windows.
+destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a
+generation and an optional retired generation directly. Invalidate writes retired
+generations into a caller buffer of at least
+`desktop_applications_resource_cache_capacity()` elements. Resolve admits at most
+8 MiB of UTF-8 across its fields. Invalidate accepts a null identifier to clear the
+cache. Rejected inputs or insufficient output capacity leave the cache intact.
+Detach retained values before releasing objects whose destructors may reenter
+the adapter. `desktop_applications_resource_cache_check_load` validates or
+admits a generation and returns its status directly. Cache operations replace
+the ABI 3 JSON cache query. The [C client](fixtures/consumers/c/main.c) exercises
+these contracts on macOS and Windows.
+
+Rust clients construct a borrowed `ApplicationResourceIdentity` and use
+`ApplicationResourceCache::resolve`, `invalidate` and `check_load`. Ready hits
+reuse their generation without copying the installation key.
 
 ## Swift usage
 

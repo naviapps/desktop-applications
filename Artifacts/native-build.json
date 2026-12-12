@@ -1,6 +1,6 @@
 {
   "abiProbeArchitecture": "arm64",
-  "abiVersion": 3,
+  "abiVersion": 4,
   "architectures": [
     "arm64",
     "x86_64"
@@ -1257,10 +1257,12 @@
     "_desktop_applications_observation_poll",
     "_desktop_applications_observation_start",
     "_desktop_applications_query",
+    "_desktop_applications_resource_cache_capacity",
     "_desktop_applications_resource_cache_check_load",
     "_desktop_applications_resource_cache_create",
     "_desktop_applications_resource_cache_destroy",
-    "_desktop_applications_resource_cache_query"
+    "_desktop_applications_resource_cache_invalidate",
+    "_desktop_applications_resource_cache_resolve"
   ],
   "inputs": {
     "Cargo.lock": "086340ae43c8c4ef7664e4c9da0c512e07d45f6331453949f13e124e68b4dd55",
@@ -1300,14 +1302,14 @@
     "ThirdParty/windows-sys-0.61.2/license-mit": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
     "ThirdParty/zmij-1.0.23/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
     "crates/core/Cargo.toml": "d86dff2797631c1801f611dbf7bb31f26d974b445b5868b1f64859f788f17f1f",
-    "crates/core/src/lib.rs": "96c660d4e6463e7354044017e984159198751258c2da617261701b6429464065",
-    "crates/core/src/resources.rs": "a5a852f0c2a735382f542fb8993d7051761952f45e1710914663735fcb229cb6",
+    "crates/core/src/lib.rs": "5a603f312b3ee3f9ac704b97e823f398c5d575a896dbc6832eab7d97c0a82088",
+    "crates/core/src/resources.rs": "62a43bf2eefc8bfa18935f510b3dda49df818619a076a6f2d4ac0bfacf66db03",
     "crates/ffi/Cargo.toml": "781ac05f42eb73931e15ceaaa5e561905cab4e4169fd4226048e53d8f03df34d",
-    "crates/ffi/include/desktop_applications.h": "cd5d50c4e5f1af6fcfa3d58a9d3a5f997107d2132e6d44b0abb6c95848d62310",
+    "crates/ffi/include/desktop_applications.h": "7672aaff758c5353dc46d895c35365105e957705975b5393d43505a13e7d4a93",
     "crates/ffi/module.modulemap": "4fda91eae9ef882505b08f3f1f3d8e040f9ba5929904fafe9274d379f69c5c80",
-    "crates/ffi/src/lib.rs": "104ab51f96c297bacd083fa8c873b03e09c24244073c402bc6af711ab8ac75cc",
+    "crates/ffi/src/lib.rs": "ee8d023cd99d81e40aa56b8c5f20d2ed3c2e3dc7fd0173f3c19ff589a2bf4dde",
     "crates/ffi/src/observation.rs": "7522f7c0ded68991da0e6ee1e8fcc3cee5297766678b2a33f9c8c2e2ae798587",
-    "crates/ffi/src/resource_cache.rs": "0cd16f1f25a74aa8a07e5c0ba561bdcd753909384a3c06fa2aaf29dc78d430d5",
+    "crates/ffi/src/resource_cache.rs": "55797408c17b654836cfa4dff46212c556e7794ca840f3bd3bd4dc24ddcacfe6",
     "crates/windows/Cargo.toml": "8ffe2540685b694ac87374c104d81d6e207b56a08ba30e4aa2b4fd44d2ee3ef4",
     "rust-toolchain.toml": "6b1cf8341d9a08d76c6deb1e9df90a0b208d0ef0d00ee05e0173e9cd4f0f425d",
     "sdk-tooling.toml#native": "7665679cec22c15fcedcf89731aa0856bc66486c002d3d2689cd3fd7af197032"
@@ -1319,12 +1321,12 @@
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Headers": "036ae9446c4f0c59046671d1d96e2de4f606b340d8a5c1927b2d51bc293e0365",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Modules": "278b6b2d8f8418e2e4877a67a109b6e3865174e4fa7405870a643e95cbc2f783",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Resources": "c213ee8e9c523538d862da3e5716b64bf090f6a1be08914954ae33cfbda7dbb2",
-    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/CDesktopApplications": "52755590119a2d5c9255680dd9d9c503835737107b1f4ff7e90ac19274ff3648",
-    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h": "cd5d50c4e5f1af6fcfa3d58a9d3a5f997107d2132e6d44b0abb6c95848d62310",
+    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/CDesktopApplications": "b84c0dc6d19d9bb55119b3066b87cfdcd2c771fc6cf700ef352879f3804606fe",
+    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h": "7672aaff758c5353dc46d895c35365105e957705975b5393d43505a13e7d4a93",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Modules/module.modulemap": "4fda91eae9ef882505b08f3f1f3d8e040f9ba5929904fafe9274d379f69c5c80",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Resources/Info.plist": "e283e455781578e7e027fe55a8498699e595990bba5de0865450f6c0eeae4987",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Resources/ThirdPartyNotices.txt": "12cc72f1be7bfacf2156b92276a7431a54d5e5c861e390abaf158d383ea0e3f9",
-    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/_CodeSignature/CodeResources": "01e4e346ef13196c79b33d0057c878af46a383ecf5b931527c15b131b5c7cff4",
+    "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/_CodeSignature/CodeResources": "219ba1e4dd323cac3075e9461aee17d36169071cdd1427e7ad319ba0eefe9d30",
     "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/Current": "ee26006c07174064a7bed9b283a8b016d74a295e05c4e23a1846538d69b23c5f"
   },
   "productionSources": [

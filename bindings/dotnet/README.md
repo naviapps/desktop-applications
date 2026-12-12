@@ -46,7 +46,7 @@ Console.WriteLine(identifier.Value);
 ```
 
 Keep the native library from `runtimes/<rid>/native/` in the consumer output.
-The package supplies ABI 3 as `libdesktop_applications.dylib` on macOS and
+The package supplies ABI 4 as `libdesktop_applications.dylib` on macOS and
 `desktop_applications.dll` on Windows. An ABI mismatch throws
 `InvalidOperationException`. An unpaired UTF-16 surrogate in a string input
 throws `ArgumentException` before the call reaches native code. Windows adapter

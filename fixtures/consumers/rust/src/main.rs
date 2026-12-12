@@ -1,5 +1,5 @@
 use desktop_applications::{
-    ApplicationIdentifier, ApplicationResourceCache, ApplicationResourceCacheAction,
+    ApplicationIdentifier, ApplicationResourceCache,
     ApplicationResourceIdentity, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
     ValidationError, validate_target,
 };
@@ -32,32 +32,19 @@ fn main() {
 
     let mut cache = ApplicationResourceCache::default();
     let generation = cache
-        .apply(ApplicationResourceCacheAction::Resolve {
-            resource: ApplicationResourceIdentity {
-                identifier,
-                location: "fixture-location".into(),
-                revision: "fixture-revision".into(),
-                variant: "icon".into(),
-            },
+        .resolve(ApplicationResourceIdentity {
+            identifier: (identifier.kind, &identifier.value),
+            location: "fixture-location",
+            revision: "fixture-revision",
+            variant: "icon",
         })
         .unwrap()
-        .generation
-        .expect("resolved generation");
-    let pending = cache
-        .apply(ApplicationResourceCacheAction::ValidateLoad { generation })
-        .unwrap();
-    assert!(pending.load_is_current);
+        .generation;
+    assert!(cache.check_load(generation, false));
 
-    let invalidation = cache
-        .apply(ApplicationResourceCacheAction::Invalidate {
-            identifier: Some(normalized),
-        })
-        .unwrap();
-    assert_eq!(invalidation.evicted_generations, [generation]);
-    let stale = cache
-        .apply(ApplicationResourceCacheAction::AdmitLoad { generation })
-        .unwrap();
-    assert!(!stale.load_is_current);
+    let invalidation = cache.invalidate(Some((normalized.kind, &normalized.value))).unwrap();
+    assert_eq!(invalidation, [generation]);
+    assert!(!cache.check_load(generation, true));
     println!(
         "Standalone Rust Git DesktopApplications consumer passed identity, stale target and cache invalidation."
     );

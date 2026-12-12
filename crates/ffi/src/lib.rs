@@ -17,7 +17,9 @@ mod transport_tests;
 
 pub struct Buffer(Vec<u8>);
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 3u32;
+const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 4u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -221,7 +223,7 @@ unsafe fn dispatch_input<T: Default>(
     length: usize,
     request: impl FnOnce(&[u8]) -> T + UnwindSafe,
 ) -> T {
-    if input.is_null() || length > 8 * 1024 * 1024 {
+    if input.is_null() || length > MAX_REQUEST_BYTES {
         return T::default();
     }
     catch_unwind(|| request(unsafe { std::slice::from_raw_parts(input, length) }))

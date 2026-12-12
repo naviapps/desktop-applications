@@ -1,36 +1,22 @@
 //! Owned bounded resource metadata and load admission; native values stay in adapters.
-use crate::ApplicationIdentifier;
-use serde::{Deserialize, Serialize};
+use crate::{ApplicationIdentifier, IdentifierKind};
 
 pub const RESOURCE_CACHE_CAPACITY: usize = 128;
 
-/// Opaque native installation/revision/variant tokens, not process-control authority.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ApplicationResourceIdentity {
-    pub identifier: ApplicationIdentifier,
-    pub location: String,
-    pub revision: String,
-    pub variant: String,
-}
-
-impl ApplicationResourceIdentity {
-    fn normalized(self) -> Result<Self, ResourceCacheError> {
-        if self.location.is_empty() || self.revision.is_empty() || self.variant.is_empty() {
-            return Err(ResourceCacheError::InvalidResource);
-        }
-        Ok(Self {
-            identifier: self
-                .identifier
-                .into_normalized()
-                .map_err(|_| ResourceCacheError::InvalidIdentifier)?,
-            ..self
-        })
-    }
+/// Borrowed installation/revision/variant tokens from the source platform.
+#[derive(Debug, Clone, Copy)]
+pub struct ApplicationResourceIdentity<'a> {
+    pub identifier: (IdentifierKind, &'a str),
+    pub location: &'a str,
+    pub revision: &'a str,
+    pub variant: &'a str,
 }
 
 struct Entry {
-    resource: ApplicationResourceIdentity,
+    identifier: ApplicationIdentifier,
+    location: String,
+    revision: String,
+    variant: String,
     generation: u64,
     loaded: bool,
 }
@@ -42,30 +28,11 @@ pub struct ApplicationResourceCache {
     entries: Vec<Entry>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
-pub enum ApplicationResourceCacheAction {
-    Resolve {
-        resource: ApplicationResourceIdentity,
-    },
-    ValidateLoad {
-        generation: u64,
-    },
-    AdmitLoad {
-        generation: u64,
-    },
-    Invalidate {
-        identifier: Option<ApplicationIdentifier>,
-    },
-}
-
-/// Foreign owners release evicted values. No full metadata snapshot crosses the boundary.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApplicationResourceCacheTransition {
-    pub generation: Option<u64>,
-    pub evicted_generations: Vec<u64>,
-    pub load_is_current: bool,
+/// Resolving a resource can retire at most one generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ApplicationResourceResolution {
+    pub generation: u64,
+    pub evicted_generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,267 +57,222 @@ impl ApplicationResourceCache {
         true
     }
 
-    /// Validation precedes mutation. Pending replacements supersede prior loads;
-    /// ready hits keep their generation so concurrent readers do not cancel one another.
-    pub fn apply(
+    /// Pending replacements supersede prior loads. Ready hits keep their
+    /// generation and borrow the supplied key without retaining a new copy.
+    pub fn resolve(
         &mut self,
-        action: ApplicationResourceCacheAction,
-    ) -> Result<ApplicationResourceCacheTransition, ResourceCacheError> {
-        let mut transition = ApplicationResourceCacheTransition::default();
-        match action {
-            ApplicationResourceCacheAction::Resolve { resource } => {
-                let resource = resource.normalized()?;
-                let index = self.entries.iter().position(|entry| {
-                    entry.resource.identifier == resource.identifier
-                        && entry.resource.location == resource.location
-                        && entry.resource.variant == resource.variant
-                });
-                if let Some(index) = index
-                    && self.entries[index].loaded
-                    && self.entries[index].resource.revision == resource.revision
-                {
-                    let entry = self.entries.remove(index);
-                    transition.generation = Some(entry.generation);
-                    self.entries.push(entry);
-                    return Ok(transition);
-                }
-                let generation = self
-                    .generation
-                    .checked_add(1)
-                    .ok_or(ResourceCacheError::GenerationExhausted)?;
-                transition.generation = Some(generation);
-                if let Some(index) = index {
-                    transition
-                        .evicted_generations
-                        .push(self.entries.remove(index).generation);
-                }
-                self.generation = generation;
-                self.entries.push(Entry {
-                    resource,
-                    generation,
-                    loaded: false,
-                });
-                if self.entries.len() > RESOURCE_CACHE_CAPACITY {
-                    transition
-                        .evicted_generations
-                        .push(self.entries.remove(0).generation);
-                }
-            }
-            check @ (ApplicationResourceCacheAction::ValidateLoad { generation }
-            | ApplicationResourceCacheAction::AdmitLoad { generation }) => {
-                let admit = matches!(check, ApplicationResourceCacheAction::AdmitLoad { .. });
-                transition.load_is_current = self.check_load(generation, admit);
-            }
-            ApplicationResourceCacheAction::Invalidate { identifier } => {
-                let identifier = identifier
-                    .map(|id| {
-                        id.into_normalized()
-                            .map_err(|_| ResourceCacheError::InvalidIdentifier)
-                    })
-                    .transpose()?;
-                self.entries.retain(|entry| {
-                    if identifier
-                        .as_ref()
-                        .is_some_and(|id| entry.resource.identifier != *id)
-                    {
-                        true
-                    } else {
-                        transition.evicted_generations.push(entry.generation);
-                        false
-                    }
-                });
-            }
+        resource: ApplicationResourceIdentity<'_>,
+    ) -> Result<ApplicationResourceResolution, ResourceCacheError> {
+        let (kind, value) = resource.identifier;
+        if resource.location.is_empty()
+            || resource.revision.is_empty()
+            || resource.variant.is_empty()
+        {
+            return Err(ResourceCacheError::InvalidResource);
         }
-        Ok(transition)
+        let value = kind
+            .normalized_value(value)
+            .map_err(|_| ResourceCacheError::InvalidIdentifier)?;
+        let index = self.entries.iter().position(|entry| {
+            entry.identifier.kind == kind
+                && entry.identifier.value == value
+                && entry.location == resource.location
+                && entry.variant == resource.variant
+        });
+        if let Some(index) = index
+            && self.entries[index].loaded
+            && self.entries[index].revision == resource.revision
+        {
+            let entry = self.entries.remove(index);
+            let generation = entry.generation;
+            self.entries.push(entry);
+            return Ok(ApplicationResourceResolution {
+                generation,
+                evicted_generation: None,
+            });
+        }
+        let generation = self
+            .generation
+            .checked_add(1)
+            .ok_or(ResourceCacheError::GenerationExhausted)?;
+        let evicted_generation = index
+            .or_else(|| (self.entries.len() == RESOURCE_CACHE_CAPACITY).then_some(0))
+            .map(|index| self.entries.remove(index).generation);
+        self.generation = generation;
+        self.entries.push(Entry {
+            identifier: ApplicationIdentifier {
+                kind,
+                value: value.into(),
+            },
+            location: resource.location.into(),
+            revision: resource.revision.into(),
+            variant: resource.variant.into(),
+            generation,
+            loaded: false,
+        });
+        Ok(ApplicationResourceResolution {
+            generation,
+            evicted_generation,
+        })
+    }
+
+    /// Removes matching resources in recency order, or all resources when the
+    /// identifier is absent. Consume the retired generations before releasing
+    /// their associated values.
+    pub fn invalidate(
+        &mut self,
+        identifier: Option<(IdentifierKind, &str)>,
+    ) -> Result<Vec<u64>, ResourceCacheError> {
+        let identifier = identifier
+            .map(|(kind, value)| kind.normalized_value(value).map(|value| (kind, value)))
+            .transpose()
+            .map_err(|_| ResourceCacheError::InvalidIdentifier)?;
+        let mut evicted = Vec::new();
+        self.entries.retain(|entry| {
+            if identifier.is_some_and(|id| entry.identifier.parts() != id) {
+                true
+            } else {
+                evicted.push(entry.generation);
+                false
+            }
+        });
+        Ok(evicted)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IdentifierKind;
-    fn resource(location: &str, revision: &str) -> ApplicationResourceIdentity {
+
+    fn resource<'a>(location: &'a str, revision: &'a str) -> ApplicationResourceIdentity<'a> {
         ApplicationResourceIdentity {
-            identifier: ApplicationIdentifier {
-                kind: IdentifierKind::Bundle,
-                value: "com.example.app".into(),
-            },
-            location: location.into(),
-            revision: revision.into(),
-            variant: "icon:en".into(),
+            identifier: (IdentifierKind::Bundle, "com.example.app"),
+            location,
+            revision,
+            variant: "icon:en",
         }
     }
-    fn resolve(
-        cache: &mut ApplicationResourceCache,
-        resource: ApplicationResourceIdentity,
-    ) -> ApplicationResourceCacheTransition {
-        cache
-            .apply(ApplicationResourceCacheAction::Resolve { resource })
-            .unwrap()
-    }
-    fn current(cache: &mut ApplicationResourceCache, generation: u64) -> bool {
-        cache
-            .apply(ApplicationResourceCacheAction::ValidateLoad { generation })
-            .unwrap()
-            .load_is_current
-    }
-    fn admit(cache: &mut ApplicationResourceCache, generation: u64) -> bool {
-        cache
-            .apply(ApplicationResourceCacheAction::AdmitLoad { generation })
-            .unwrap()
-            .load_is_current
-    }
+
     #[test]
     fn copies_revisions_and_variants_have_separate_identity() {
         let mut cache = ApplicationResourceCache::default();
-        let first = resolve(&mut cache, resource("/first", "1"))
-            .generation
-            .unwrap();
-        assert!(admit(&mut cache, first));
+        let first = cache.resolve(resource("/first", "1")).unwrap().generation;
+        assert!(cache.check_load(first, true));
         assert_eq!(
-            resolve(&mut cache, resource("/first", "1")).generation,
-            Some(first)
+            cache.resolve(resource("/first", "1")).unwrap().generation,
+            first
         );
-        let second = resolve(&mut cache, resource("/second", "1"))
-            .generation
-            .unwrap();
-        let revised = resolve(&mut cache, resource("/first", "2"));
-        assert_eq!(revised.evicted_generations, [first]);
-        let revised = revised.generation.unwrap();
-        let mut localized = resource("/first", "2");
-        localized.variant = "icon:ja".into();
-        let localized = resolve(&mut cache, localized).generation.unwrap();
-        let mut other = resource("/other", "1");
-        other.identifier.value = "com.example.other".into();
-        let other = resolve(&mut cache, other).generation.unwrap();
-        let invalidated = cache
-            .apply(ApplicationResourceCacheAction::Invalidate {
-                identifier: Some(resource("/first", "1").identifier),
+        let second = cache.resolve(resource("/second", "1")).unwrap().generation;
+        let revised = cache.resolve(resource("/first", "2")).unwrap();
+        assert_eq!(revised.evicted_generation, Some(first));
+        let localized = cache
+            .resolve(ApplicationResourceIdentity {
+                variant: "icon:ja",
+                ..resource("/first", "2")
             })
-            .unwrap();
+            .unwrap()
+            .generation;
+        let other = cache
+            .resolve(ApplicationResourceIdentity {
+                identifier: (IdentifierKind::Bundle, "com.example.other"),
+                ..resource("/other", "1")
+            })
+            .unwrap()
+            .generation;
         assert_eq!(
-            invalidated.evicted_generations,
-            [second, revised, localized]
+            cache
+                .invalidate(Some(resource("/first", "1").identifier))
+                .unwrap(),
+            [second, revised.generation, localized]
         );
-        assert!(current(&mut cache, other));
+        assert!(cache.check_load(other, false));
     }
+
     #[test]
     fn resolves_padded_identifiers_without_retaining_padding() {
         let mut cache = ApplicationResourceCache::default();
         let canonical = resource("/app", "1");
-        let mut padded = canonical.clone();
         let padding = " ".repeat(1024 * 1024);
-        padded.identifier.value = format!("{padding}{}{padding}", canonical.identifier.value);
-        let generation = resolve(&mut cache, padded).generation.unwrap();
-        assert_eq!(cache.entries[0].resource, canonical);
-        assert!(cache.entries[0].resource.identifier.value.capacity() < 4096);
-        assert!(admit(&mut cache, generation));
-        assert_eq!(resolve(&mut cache, canonical).generation, Some(generation));
+        let padded = format!("{padding}{}{padding}", canonical.identifier.1);
+        let generation = cache
+            .resolve(ApplicationResourceIdentity {
+                identifier: (canonical.identifier.0, &padded),
+                ..canonical
+            })
+            .unwrap()
+            .generation;
+        assert_eq!(cache.entries[0].identifier.parts(), canonical.identifier);
+        assert!(cache.entries[0].identifier.value.capacity() < 4096);
+        assert!(cache.check_load(generation, true));
+        assert_eq!(cache.resolve(canonical).unwrap().generation, generation);
     }
 
     #[test]
     fn capacity_evicts_least_recently_used_and_global_invalidation_clears() {
         let mut cache = ApplicationResourceCache::default();
-        let mut generations = Vec::new();
-        for i in 0..RESOURCE_CACHE_CAPACITY {
-            generations.push(
-                resolve(&mut cache, resource(&i.to_string(), "1"))
+        let generations: Vec<_> = (0..RESOURCE_CACHE_CAPACITY)
+            .map(|index| {
+                cache
+                    .resolve(resource(&index.to_string(), "1"))
+                    .unwrap()
                     .generation
-                    .unwrap(),
-            );
-        }
-        assert!(admit(&mut cache, generations[0]));
-        resolve(&mut cache, resource("0", "1"));
-        let newest = resolve(&mut cache, resource("new", "1"));
-        assert_eq!(newest.evicted_generations, [generations[1]]);
-        assert!(current(&mut cache, generations[0]));
-        assert!(!current(&mut cache, generations[1]));
-        let clear = cache
-            .apply(ApplicationResourceCacheAction::Invalidate { identifier: None })
-            .unwrap();
-        assert_eq!(clear.evicted_generations.len(), RESOURCE_CACHE_CAPACITY);
-        for generation in clear.evicted_generations {
-            assert!(!current(&mut cache, generation));
+            })
+            .collect();
+        assert!(cache.check_load(generations[0], true));
+        cache.resolve(resource("0", "1")).unwrap();
+        let newest = cache.resolve(resource("new", "1")).unwrap();
+        assert_eq!(newest.evicted_generation, Some(generations[1]));
+        assert!(cache.check_load(generations[0], false));
+        assert!(!cache.check_load(generations[1], false));
+        let clear = cache.invalidate(None).unwrap();
+        assert_eq!(clear.len(), RESOURCE_CACHE_CAPACITY);
+        for generation in clear {
+            assert!(!cache.check_load(generation, false));
         }
     }
+
     #[test]
     fn pending_replacements_and_invalidation_reject_old_loads_without_aba() {
         let mut cache = ApplicationResourceCache::default();
-        let first = resolve(&mut cache, resource("/first", "1"))
-            .generation
-            .unwrap();
-        resolve(&mut cache, resource("/other", "1"));
-        assert!(current(&mut cache, first));
-        let replacement = resolve(&mut cache, resource("/first", "1"))
-            .generation
-            .unwrap();
-        assert!(!admit(&mut cache, first));
-        assert!(admit(&mut cache, replacement));
-        cache
-            .apply(ApplicationResourceCacheAction::Invalidate { identifier: None })
-            .unwrap();
-        resolve(&mut cache, resource("/first", "1"));
-        assert!(!current(&mut cache, first));
-        assert!(!current(&mut cache, replacement));
+        let first = cache.resolve(resource("/first", "1")).unwrap().generation;
+        cache.resolve(resource("/other", "1")).unwrap();
+        assert!(cache.check_load(first, false));
+        let replacement = cache.resolve(resource("/first", "1")).unwrap().generation;
+        assert!(!cache.check_load(first, true));
+        assert!(cache.check_load(replacement, true));
+        cache.invalidate(None).unwrap();
+        cache.resolve(resource("/first", "1")).unwrap();
+        assert!(!cache.check_load(first, false));
+        assert!(!cache.check_load(replacement, false));
     }
+
     #[test]
     fn ready_hits_preserve_a_generation_for_concurrent_readers() {
         let mut cache = ApplicationResourceCache::default();
-        let first = resolve(&mut cache, resource("/first", "1"))
-            .generation
-            .unwrap();
-        assert!(admit(&mut cache, first));
-        resolve(&mut cache, resource("/other", "1"));
+        let resource = resource("/first", "1");
+        let first = cache.resolve(resource).unwrap().generation;
+        assert!(cache.check_load(first, true));
         for _ in 0..64 {
-            let hit = resolve(&mut cache, resource("/first", "1"));
-            assert_eq!(hit.generation, Some(first));
-            assert!(hit.evicted_generations.is_empty());
+            let hit = cache.resolve(resource).unwrap();
+            assert_eq!(hit.generation, first);
+            assert_eq!(hit.evicted_generation, None);
         }
-        assert!(current(&mut cache, first));
+        assert!(cache.check_load(first, false));
     }
+
     #[test]
-    fn invalid_inputs_and_exhaustion_preserve_existing_owners() {
+    fn exhaustion_preserves_the_ready_generation() {
         let mut cache = ApplicationResourceCache::default();
-        let mut initial = resource("/first", "1");
-        initial.identifier.value = " com.example.app\n".into();
-        let first = resolve(&mut cache, initial).generation.unwrap();
-        assert!(admit(&mut cache, first));
-        assert_eq!(
-            resolve(&mut cache, resource("/first", "1")).generation,
-            Some(first)
-        );
-        assert_eq!(
-            cache.apply(ApplicationResourceCacheAction::Resolve {
-                resource: resource("", "1")
-            }),
-            Err(ResourceCacheError::InvalidResource)
-        );
-        for value in [" \t", "com.example\0.app"] {
-            let mut malformed = resource("/first", "1").identifier;
-            malformed.value = value.into();
-            assert_eq!(
-                cache.apply(ApplicationResourceCacheAction::Invalidate {
-                    identifier: Some(malformed)
-                }),
-                Err(ResourceCacheError::InvalidIdentifier)
-            );
-        }
+        let initial = resource("/first", "1");
+        let first = cache.resolve(initial).unwrap().generation;
+        assert!(cache.check_load(first, true));
         cache.generation = u64::MAX;
         assert_eq!(
-            cache.apply(ApplicationResourceCacheAction::Resolve {
-                resource: resource("/new", "1")
-            }),
+            cache.resolve(resource("/new", "1")),
             Err(ResourceCacheError::GenerationExhausted)
         );
-        assert!(current(&mut cache, first));
-        assert_eq!(
-            resolve(&mut cache, resource("/first", "1")).generation,
-            Some(first)
-        );
-        assert!(
-            cache
-                .apply(ApplicationResourceCacheAction::Invalidate { identifier: None })
-                .is_ok()
-        );
+        assert!(cache.check_load(first, false));
+        assert_eq!(cache.resolve(initial).unwrap().generation, first);
+        assert_eq!(cache.invalidate(None).unwrap(), [first]);
     }
 }

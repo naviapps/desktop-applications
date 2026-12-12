@@ -4,7 +4,6 @@
 #include <CDesktopApplications/desktop_applications.h>
 #endif
 #include <assert.h>
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,11 +20,8 @@ static void copy_response(DesktopApplicationsBuffer *owner, char *response) {
     desktop_applications_buffer_free(owner);
 }
 
-static void cache_query(DesktopApplicationsResourceCache *cache, const char *request,
-                        char *response) {
-    copy_response(
-        desktop_applications_resource_cache_query(cache, (const uint8_t *)request, strlen(request)),
-        response);
+static DesktopApplicationsResourceText text(const char *value) {
+    return (DesktopApplicationsResourceText){(const uint8_t *)value, strlen(value)};
 }
 
 int main(void) {
@@ -66,29 +62,26 @@ int main(void) {
 
     DesktopApplicationsResourceCache *cache = desktop_applications_resource_cache_create();
     assert(cache != NULL);
-    const char resolve[] =
-        "{\"action\":\"resolve\",\"resource\":{"
-        "\"identifier\":{\"kind\":\"bundle\",\"value\":\"com.Example.Fixture\"},"
-        "\"location\":\"synthetic-installation\",\"revision\":\"r1\",\"variant\":\"icon\"}}";
-    cache_query(cache, resolve, response);
-    const char *generation_key = "\"generation\":";
-    const char *generation_value = strstr(response, generation_key);
-    assert(generation_value != NULL);
-    generation_value += strlen(generation_key);
-    char *end = NULL;
-    uint64_t generation = strtoull(generation_value, &end, 10);
-    assert(end > generation_value && generation > 0);
-    assert(desktop_applications_resource_cache_check_load(cache, generation, 0) == 1);
-    char admit[128];
-    int length = snprintf(admit, sizeof admit,
-                          "{\"action\":\"admitLoad\",\"generation\":%" PRIu64 "}", generation);
-    assert(length > 0 && (size_t)length < sizeof admit);
-    cache_query(cache, admit, response);
-    assert(strstr(response, "\"loadIsCurrent\":true") != NULL);
-    cache_query(cache, "{\"action\":\"invalidate\",\"identifier\":null}", response);
-    cache_query(cache, admit, response);
-    assert(strstr(response, "\"loadIsCurrent\":false") != NULL);
-    assert(desktop_applications_resource_cache_check_load(cache, generation, 1) == 0);
+    DesktopApplicationsResourceIdentity resource = {
+        {0, text(" com.Example.Fixture ")}, text("synthetic-installation"), text("r1"), text("icon")};
+    DesktopApplicationsResourceResolution resolution =
+        desktop_applications_resource_cache_resolve(cache, &resource);
+    assert(resolution.status == 0 && resolution.generation > 0 && resolution.evicted_generation == 0);
+    assert(desktop_applications_resource_cache_check_load(cache, resolution.generation, 1) == 1);
+    resource.identifier.value = text("com.Example.Fixture");
+    DesktopApplicationsResourceResolution hit =
+        desktop_applications_resource_cache_resolve(cache, &resource);
+    assert(hit.status == 0 && hit.generation == resolution.generation && hit.evicted_generation == 0);
+    size_t capacity = desktop_applications_resource_cache_capacity();
+    uint64_t *evicted = calloc(capacity, sizeof *evicted);
+    assert(evicted != NULL);
+    assert(desktop_applications_resource_cache_invalidate(cache, NULL, evicted, capacity - 1) ==
+           DESKTOP_APPLICATIONS_CACHE_INVALID_INPUT);
+    assert(desktop_applications_resource_cache_check_load(cache, hit.generation, 0) == 1);
+    assert(desktop_applications_resource_cache_invalidate(cache, NULL, evicted, capacity) == 1);
+    assert(evicted[0] == hit.generation);
+    assert(desktop_applications_resource_cache_check_load(cache, hit.generation, 1) == 0);
+    free(evicted);
     desktop_applications_resource_cache_destroy(cache);
 
     puts("Standalone installed C DesktopApplications consumer passed identity, stale target and "
