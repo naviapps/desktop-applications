@@ -294,7 +294,7 @@ class WindowsOutputTests(unittest.TestCase):
                 ),
                 tempfile.TemporaryDirectory() as temporary,
             ):
-                root = Path(temporary)
+                root = Path(temporary).resolve()
                 redirected = root / "redirected-cargo"
                 published = root / ".native-build/accepted"
                 published.mkdir(parents=True)
