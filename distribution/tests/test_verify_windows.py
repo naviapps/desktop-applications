@@ -12,6 +12,7 @@ from unittest.mock import Mock, call, patch
 
 from sdk_tooling import artifacts as artifact_operations
 from sdk_tooling import windows_delivery
+from sdk_tooling.distribution import NUGET_PROJECT_FILES, load_plan
 from sdk_tooling.manifest import MANIFEST, read_section
 
 from distribution import nuget
@@ -20,10 +21,19 @@ from distribution import verify_windows as driver
 
 class WindowsOutputTests(unittest.TestCase):
     @staticmethod
-    def prepare_project(root, package_id="NaviApps.Fixture"):
-        project = root / "bindings/dotnet/src" / package_id / f"{package_id}.csproj"
-        project.parent.mkdir(parents=True, exist_ok=True)
-        project.touch()
+    def prepare_project(root, package_id="NaviApps.Fixture", project="product/Bridge.csproj"):
+        if not read_section(root, "distribution", required=False):
+            with (root / MANIFEST).open("a", encoding="utf-8") as manifest:
+                manifest.write(
+                    f'\n[distribution.nuget]\npackage_id = "{package_id}"\n'
+                    f'project = "{project}"\nnuget_config = "bindings/dotnet/NuGet.Config"\n'
+                    'readme = "bindings/dotnet/README.md"\nlicense = "LICENSE"\n'
+                )
+        packaging = load_plan(root.resolve())["nuget"]
+        for key in NUGET_PROJECT_FILES:
+            path = root / packaging[key]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
 
     def consume_fixture(self, root, work, verified_hashes, **options):
         manifest = root / MANIFEST
@@ -72,7 +82,7 @@ class WindowsOutputTests(unittest.TestCase):
                 env=environment,
                 properties={
                     "DesktopApplicationsNativeLibrary": str(
-                        Path("../../../../artifacts/CFixture.framework/CFixture")
+                        Path("../artifacts/CFixture.framework/CFixture")
                     ),
                     "UseSharedCompilation": "false",
                 },
@@ -97,11 +107,12 @@ class WindowsOutputTests(unittest.TestCase):
                     output / "NaviApps.DesktopApplications.0.1.0.nupkg", "w"
                 ) as archive:
                     archive.writestr(member, b"different package DLL")
+                    archive.write(root / "bindings/dotnet/README.md", "README.md")
+                    archive.write(root / "LICENSE", "LICENSE")
 
             with (
                 patch.object(nuget.managed, "pack_project", side_effect=pack) as pack_project,
                 patch.object(nuget.packages, "run_isolated_consumer") as consumer,
-                patch.object(nuget, "native_package_files", return_value={}),
                 self.assertRaisesRegex(ValueError, "Packaged bytes differ from the accepted input"),
             ):
                 self.consume_fixture(root, work, {member: digest}, runtime="win-x64")
@@ -126,10 +137,11 @@ class WindowsOutputTests(unittest.TestCase):
                 ) as archive:
                     for member in members:
                         archive.write(output / member, member)
+                    archive.write(root / "bindings/dotnet/README.md", "README.md")
+                    archive.write(root / "LICENSE", "LICENSE")
 
             with (
                 patch.object(nuget.managed, "pack_project", side_effect=pack),
-                patch.object(nuget, "native_package_files", return_value={}),
                 patch.object(
                     artifact_operations, "stage_file", wraps=artifact_operations.stage_file
                 ) as stage,

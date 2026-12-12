@@ -11,6 +11,9 @@ rust-version.workspace = true
 module = "CDesktopApplications"
 generated = true
 
+[package.metadata.xcframework]
+bundle-identifier = "com.naviapps.native.CDesktopApplications"
+
 [lib]
 name = "desktop_applications"
 crate-type = ["cdylib"]

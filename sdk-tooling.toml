@@ -1,3 +1,6 @@
+[tooling]
+revision = "2ee88226c0722f56e5b2fa8cfcef510b4ae0fb83"
+
 [[native.artifacts]]
 id = "sdk"
 symbol_prefix = "desktop_applications_"
@@ -44,5 +47,9 @@ commands = [
 ]
 
 [distribution.nuget]
-native = true
+package_id = "NaviApps.DesktopApplications"
+project = "bindings/dotnet/src/NaviApps.DesktopApplications/NaviApps.DesktopApplications.csproj"
+nuget_config = "bindings/dotnet/NuGet.Config"
+readme = "bindings/dotnet/README.md"
+license = "LICENSE"
 require_all = true

@@ -8,4 +8,4 @@ Swift consumers install through Package.swift and tracked native frameworks. Reb
 
 Use English documentation/comments. Use GitHub-hosted CI without private dependency credentials. Human QA/data and existing VM/security/sharing settings are protected. Read README.md and its linked Swift guides before changing a public contract.
 
-Use the revision of public SDK Tooling pinned in mise.toml for shared checks. Keep SDK-specific fixtures and distribution configuration here.
+Use the revision of public SDK Tooling pinned in sdk-tooling.toml for shared checks. Keep SDK-specific fixtures and distribution configuration here.

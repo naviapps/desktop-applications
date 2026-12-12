@@ -10,6 +10,7 @@ from sdk_tooling import dotnet as managed
 from sdk_tooling import vm_environment as vm
 from sdk_tooling.adapters import support_inputs
 from sdk_tooling.c_headers import prepare_generated
+from sdk_tooling.distribution import load_plan, ordinary_file
 from sdk_tooling.manifest import read_section
 from sdk_tooling.native_plan import ffi_product
 from sdk_tooling.windows_delivery import (
@@ -21,7 +22,7 @@ from sdk_tooling.windows_delivery import (
 )
 from sdk_tooling.workspaces import temporary_workspace
 
-from distribution.nuget import NUGET_CONFIG, ROOT, pack_and_consume, run_source_managed
+from distribution.nuget import ROOT, pack_and_consume, run_source_managed
 
 
 def source_identity():
@@ -139,6 +140,8 @@ def run_managed_fixtures(acceptance, candidate, dll, checks):
     executable.parent.mkdir()
     (output / TARGET / "release/desktop-applications-test-target.exe").rename(executable)
     windows.require_pe_machine(executable, "x64")
+    resolved = ROOT.resolve()
+    packaging = load_plan(resolved)["nuget"]
     managed.run_managed(
         acceptance.dotnet,
         ROOT / "fixtures/acceptance/windows/dotnet/DesktopApplications.WindowsAcceptance.csproj",
@@ -146,7 +149,7 @@ def run_managed_fixtures(acceptance, candidate, dll, checks):
         env=acceptance.env,
         arguments=[executable],
         properties=properties,
-        nuget_config=ROOT / NUGET_CONFIG,
+        nuget_config=ordinary_file(resolved, packaging["nuget_config"]),
         verify_style=True,
     )
 

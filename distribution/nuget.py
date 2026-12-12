@@ -15,14 +15,14 @@ from sdk_tooling import nuget as packages
 from sdk_tooling.adapters import support_inputs
 from sdk_tooling.artifacts import file_sha256
 from sdk_tooling.c_headers import prepare_generated
+from sdk_tooling.distribution import load_plan, ordinary_file
 from sdk_tooling.manifest import read_section
 from sdk_tooling.native_plan import sdk_relative_path
-from sdk_tooling.nuget import native_package_files, native_package_project
+from sdk_tooling.nuget import retained_notice_files
 from sdk_tooling.workspaces import temporary_workspace
 from sdk_tooling.xcframework import xcframework
 
 ROOT = Path(__file__).resolve().parents[1]
-NUGET_CONFIG = Path("bindings/dotnet/NuGet.Config")
 MACOS_RUNTIMES = ("osx-arm64", "osx-x64")
 MACOS_FEED = ".native-build/macos-packages"
 
@@ -34,7 +34,8 @@ def run_source_managed(root, checks, dotnet, env, properties=None, *, explicit_f
     resolved = root.resolve()
     verify_style = properties is not None
     if properties is None:
-        _, project = native_package_project(root, checks["nuget"])
+        packaging = load_plan(resolved)["nuget"]
+        project = ordinary_file(resolved, packaging["project"])
         framework = root / sdk_relative_path(
             resolved, checks["rust_c"]["c"]["framework"], "C framework"
         )
@@ -72,9 +73,11 @@ def pack_and_consume(
     native_aot=False,
     exclude_paths=(),
 ):
-    configuration = checks["nuget"]
-    package_id, project = native_package_project(root, configuration)
-    fixtures = configuration["fixtures"]
+    resolved = root.resolve(strict=True)
+    packaging = load_plan(resolved)["nuget"]
+    package_id = packaging["package_id"]
+    project = ordinary_file(resolved, packaging["project"])
+    fixtures = checks["nuget"]["fixtures"]
     if not isinstance(fixtures, list) or not fixtures:
         raise ValueError("Select at least one NuGet consumer fixture")
     name = f"{package_id}.{version}.nupkg"
@@ -84,7 +87,7 @@ def pack_and_consume(
         output=work,
         env=env,
         cwd=root,
-        nuget_config=root / NUGET_CONFIG,
+        nuget_config=ordinary_file(resolved, packaging["nuget_config"]),
         properties={
             "Version": version,
             "SdkNativeRuntimeAssets": work / "runtimes",
@@ -93,7 +96,13 @@ def pack_and_consume(
     package = work / name
     digest = packages.audit_package(
         package,
-        expected_files=native_package_files(root),
+        expected_files={
+            "README.md": ordinary_file(resolved, packaging["readme"]),
+            "LICENSE": ordinary_file(resolved, packaging["license"]),
+            **retained_notice_files(
+                resolved / "ThirdParty", packaging.get("notice_prefix", "licenses")
+            ),
+        },
         expected_sha256=verified_hashes,
         runtime_files={member: work / member for member in verified_hashes},
     )
@@ -105,7 +114,7 @@ def pack_and_consume(
             JsonSerializerIsReflectionEnabledByDefault="false",
         )
     for fixture in fixtures:
-        source = root / sdk_relative_path(root.resolve(), fixture, "NuGet fixture")
+        source = root / sdk_relative_path(resolved, fixture, "NuGet fixture")
         packages.run_isolated_consumer(
             dotnet,
             packages=[package],

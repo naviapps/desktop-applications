@@ -163,9 +163,9 @@ Run `make test` to test Swift against the tracked XCFramework.
 For Rust core changes, install the pinned Rust toolchain and a host linker, then
 run `cargo test --locked -p desktop-applications`. [Rust toolchain](rust-toolchain.toml)
 
-The full macOS check combines Swift, Rust and .NET 10. Install the pinned tools
-and fetch the locked Rust dependencies for the host after reviewing the
-[mise configuration](mise.toml).
+The full macOS check combines Swift, Rust and .NET 10. Use mise 2026.10.15 or
+later. Review the [mise configuration](mise.toml), install the pinned tools,
+and fetch the locked Rust dependencies for the host.
 
 ```sh
 mise trust mise.toml
@@ -176,7 +176,7 @@ mise exec -- make check
 
 `make check` runs lint, Rust workspace tests (including the Windows fixture), managed
 MSTest cases, strict Swift tests and a standalone SwiftPM consumer. Mise selects
-the public SDK Tooling revision in [`mise.toml`](mise.toml).
+the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 The [SDK workflow](.github/workflows/check.yml) runs the same Swift tests and
 standalone consumer on macOS 26 and 27. The Windows x64 job runs the Rust
@@ -218,8 +218,8 @@ Run `mise exec -- make check-distribution` on macOS to test the
 
 Maintainers can run distribution checks in SDK Tooling for a reviewed commit on
 `main`. The `[distribution]` section of [`sdk-tooling.toml`](sdk-tooling.toml)
-selects the platform checks. The workflow combines the verified Windows x64 and
-macOS native assets into a single NuGet package. Independent consumers restore
+selects the platform checks and NuGet package inputs. The workflow combines the
+verified Windows x64 and macOS native assets into a single NuGet package. Independent consumers restore
 and run the same package on both macOS architectures and on Windows x64.
 Set `windows-on-arm=true` to add a Windows 11 ARM64 consumer of the x64 package.
 
@@ -288,7 +288,7 @@ mise run --skip-tools sdk-tooling -- python -m distribution.verify_windows
 
 A pre-provisioned worker with pinned `cbindgen` on PATH can run the same fixture
 through `python -I -B "$tooling/ci/run_sdk_tooling.py" python -m distribution.verify_windows`.
-Set `$tooling` to a checkout of the revision pinned in `mise.toml`.
+Set `$tooling` to a checkout of the revision pinned in `sdk-tooling.toml`.
 
 The gate builds Rust and C ABI tests, runs MSTest, exercises application
 lifecycle with an owned x64 Win32 child, and verifies a clean `win-x64` NuGet
