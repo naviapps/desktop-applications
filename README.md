@@ -23,13 +23,12 @@ Shortcuts and action plans belong to
 
 ## Install from Swift
 
-Swift consumers pin `https://github.com/naviapps/desktop-applications.git` to a
-full commit and select `DesktopApplications` or `DesktopApplicationsMacOS`.
-SwiftPM uses the tracked native framework without a Rust toolchain.
+Check out the SDK at a reviewed full commit and generate its XCFramework with
+`mise exec -- make prepare-native`. First prepare the tools and Cargo dependencies
+in [development and validation](#development-and-validation).
 
-A minimal consumer `Package.swift` can select both public products. Replace
-`<FULL_PUBLISHED_COMMIT_SHA>` with a reviewed full published revision containing
-these products:
+A consumer can select `DesktopApplications` and `DesktopApplicationsMacOS` from
+that local checkout. The following `Package.swift` assumes sibling directories.
 
 ```swift
 // swift-tools-version: 6.3
@@ -39,9 +38,7 @@ let package = Package(
   name: "ApplicationClient",
   platforms: [.macOS(.v26)],
   dependencies: [
-    .package(
-      url: "https://github.com/naviapps/desktop-applications.git",
-      revision: "<FULL_PUBLISHED_COMMIT_SHA>")
+    .package(path: "../desktop-applications")
   ],
   targets: [
     .executableTarget(
@@ -58,6 +55,9 @@ The package has no Swift package dependencies. Supply the executable's source
 under `Sources/ApplicationClient/`, then run `swift build`. Choose a newer accepted
 full revision when updating the SDK.
 
+Existing remote SwiftPM pins can continue to use revisions that carry the
+framework, including `899378d12652b51afbbeb67b223a93bb6940b50b`.
+
 ## Install from Rust or C
 
 The public `desktop-applications` crate requires Rust 1.99 or later and the
@@ -70,7 +70,8 @@ published commit:
 desktop-applications = { git = "https://github.com/naviapps/desktop-applications.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
 
-For C on macOS 26 or later, install `CDesktopApplications.framework` from
+For C on macOS 26 or later, generate the XCFramework with
+`mise exec -- make prepare-native`, then install `CDesktopApplications.framework` from
 `Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64`, preserving its
 framework symlinks and retained notices. Include
 `<CDesktopApplications/desktop_applications.h>` and use Clang from the macOS
@@ -88,7 +89,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The generated [C header](Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework/Versions/A/Headers/desktop_applications.h) defines ABI 4.
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 4 and generates `desktop_applications.h`.
 Keep headers, managed bindings and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -158,19 +159,20 @@ and the managed resource APIs.
 
 Run checks from the SDK root. For Swift, select full Xcode with Swift 6.3 or
 newer on macOS 26 or later. Set `DEVELOPER_DIR` if you have multiple versions.
-Run `make test` to test Swift against the tracked XCFramework.
+Run `make test` to prepare the XCFramework and test Swift.
 
 For Rust core changes, install the pinned Rust toolchain and a host linker, then
 run `cargo test --locked -p desktop-applications`. [Rust toolchain](rust-toolchain.toml)
 
 The full macOS check combines Swift, Rust and .NET 10. Use mise 2026.10.15 or
-later. Review the [mise configuration](mise.toml), install the pinned tools,
-and fetch the locked Rust dependencies for the host.
+later. Review the [mise configuration](mise.toml), then install the pinned tools
+and both macOS Rust targets before fetching the locked Cargo dependencies.
 
 ```sh
 mise trust mise.toml
 mise install
-mise exec -- cargo fetch --locked --target host-tuple
+mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
+mise exec -- cargo fetch --locked
 mise exec -- make check
 ```
 
@@ -208,7 +210,7 @@ Use `mise exec -- make format` to format owned source. The quality
 commands skip native artifacts and the original notices under `ThirdParty/`.
 
 `test-consumer` builds and runs `fixtures/consumers/swift` against a temporary
-copy of the installable SDK, including its framework and notices. It checks both
+copy of the SDK, including its generated framework and notices. It checks both
 products with synthetic identifiers, caches and process validation.
 
 ### Distribution validation
@@ -239,7 +241,7 @@ The [Rust Git client](fixtures/consumers/rust/src/main.rs)
 resolves a fresh lock from the exact SDK commit through an owned local Git mirror.
 Its independent Cargo cache may fetch registry crates separately from the workspace
 fetch. The [C client](fixtures/consumers/c/main.c)
-compiles against a copy of the tracked framework and notices. Both exercise
+compiles against a copy of the generated framework and notices. Both exercise
 synthetic normalization, stale-target rejection and cache invalidation without
 discovering or controlling applications. A shallow checkout needs a complete local
 mirror or bundle. Run `mise run sdk-tooling -- rust-c-consumers --git-source <path>`
@@ -253,6 +255,7 @@ To keep the accepted macOS ARM64 and x64 package and its SHA-256 receipt in
 `.native-build/macos-packages/`, run:
 
 ```sh
+mise exec -- make prepare-native
 mise run sdk-tooling -- python -m distribution.nuget --retain-packages
 ```
 
@@ -261,6 +264,7 @@ To pack all three runtimes locally, put the accepted Windows DLL and native
 receipt for this source under `.native-build/windows/win-x64/`:
 
 ```sh
+mise exec -- make prepare-native
 mise run sdk-tooling -- distribution pack-nuget \
   --runtime osx-arm64 --runtime osx-x64 --runtime win-x64
 mise run sdk-tooling -- nuget-consumer \
@@ -302,21 +306,20 @@ hosted distribution workflow runs this check on Windows x64.
 
 ### Native artifacts and notices
 
-Rebuild after native-input changes. The build regenerates the C header and
-module map before packaging. Source checks compare the generated bytes with
-the copies bundled in the XCFramework. For a universal rebuild, install the
-Rust standard-library targets `aarch64-apple-darwin` and `x86_64-apple-darwin`
-and fetch all target dependencies with `mise exec -- cargo fetch --locked`.
-The `[native]` section of [`sdk-tooling.toml`](sdk-tooling.toml) declares the native
+`make prepare-native` verifies and reuses a matching framework or regenerates it
+under the ignored `Artifacts/` directory. It generates the C header and module
+map before packaging. Source checks compare them with the bundled copies. The
+`[native]` section of [`sdk-tooling.toml`](sdk-tooling.toml) declares the native
 framework policy.
 
 ```sh
-mise exec -- make native
+mise exec -- make prepare-native
+mise exec -- make native-verify
 ```
 
 The builder verifies source inputs, locked dependency bytes and notices, exports,
-deployment target and packaged output hashes. Preserve tracked artifacts and
-`Artifacts/native-build.json` when distributing.
+deployment target and packaged output hashes. The distribution check archives the
+generated framework with `Artifacts/native-build.json` for its verified source.
 
 The framework retains verbatim notice bodies in `Resources/ThirdPartyNotices.txt`.
 Original notices and Rust runtime provenance remain under `ThirdParty/`; NuGet

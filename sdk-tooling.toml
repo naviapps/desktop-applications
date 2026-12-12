@@ -1,5 +1,5 @@
 [tooling]
-revision = "2ee88226c0722f56e5b2fa8cfcef510b4ae0fb83"
+revision = "7b44c065540638a0e67516fe9277bb5252b643fe"
 
 [[native.artifacts]]
 id = "sdk"
@@ -29,8 +29,11 @@ windows_x64 = true
 
 [distribution.macos]
 commands = [
-  ["xcrun", "swift", "--version"],
-  ["make", "native-verify", "test-distribution-tools", "test-installed-consumers"],
+  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
+  ["cargo", "fetch", "--locked"],
+  ["sdk-tooling", "xcframework", "--ensure"],
+  ["make", "test-distribution-tools"],
+  ["sdk-tooling", "rust-c-consumers"],
 ]
 
 [distribution.windows]

@@ -6,8 +6,9 @@ the windowed Target app staged by the [acceptance script](acceptance.py), with a
 unique bundle identifier and a temporary work root. It does not change permissions or settings.
 
 Prepare the pinned tools using [development and validation](../../../README.md#development-and-validation)
-and select full Xcode through `DEVELOPER_DIR` if needed. From the repository root,
-the deterministic state test runs without launching an application:
+and select full Xcode through `DEVELOPER_DIR` if needed. Generate the local
+framework once with `mise exec -- make prepare-native`. From the repository root,
+the deterministic state test runs without launching an application.
 
 ```sh
 mise exec -- swift test \

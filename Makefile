@@ -1,32 +1,36 @@
 .DEFAULT_GOAL := check
 SDK_TOOLING ?= mise run sdk-tooling --
 SWIFT_FLAGS := -Xswiftc -warnings-as-errors
-.PHONY: check check-source test-managed check-distribution native native-verify check-header generate-header test test-consumer test-installed-consumers test-rust test-distribution-tools test-nuget lint clean
+.PHONY: check check-source test-managed check-distribution native prepare-native native-verify check-header generate-header test test-consumer test-installed-consumers test-rust test-distribution-tools test-nuget lint clean
 check: check-source test test-consumer
 
 check-source: lint check-header test-rust test-managed
 
 check-distribution: test-distribution-tools test-nuget
 clean:
-	$(SDK_TOOLING) clean .build target .native-build \
+	$(SDK_TOOLING) clean .build target .native-build Artifacts \
 	  fixtures/consumers/swift/.build fixtures/acceptance/macos/.build fixtures/acceptance/windows/target \
 	  bindings/dotnet/src/NaviApps.DesktopApplications/bin bindings/dotnet/src/NaviApps.DesktopApplications/obj \
 	  bindings/dotnet/tests/DesktopApplications.Tests/bin bindings/dotnet/tests/DesktopApplications.Tests/obj \
 	  fixtures/acceptance/windows/dotnet/bin fixtures/acceptance/windows/dotnet/obj
 lint:
 	$(SDK_TOOLING) quality check --dotnet
-native:
-	$(SDK_TOOLING) xcframework
+native: prepare-native
+prepare-native:
+	$(SDK_TOOLING) xcframework --ensure
+native-verify:
+	$(SDK_TOOLING) xcframework --verify
+check-header: prepare-native
+	$(SDK_TOOLING) c-headers check
 generate-header:
 	$(SDK_TOOLING) c-headers generate
-test:
+test: prepare-native
 	swift test $(SWIFT_FLAGS)
-test-consumer:
+test-consumer: prepare-native
 	$(SDK_TOOLING) swift-consumer
-# Keep header preparation ordered when other checks share this invocation.
-test-installed-consumers: | $(if $(filter-out test-installed-consumers,$(MAKECMDGOALS)),check-header)
+test-installed-consumers: prepare-native
 	$(SDK_TOOLING) rust-c-consumers
-test-nuget:
+test-nuget: prepare-native
 	$(SDK_TOOLING) python -m distribution.nuget
 test-distribution-tools:
 	$(SDK_TOOLING) python -m unittest discover -s distribution/tests -v
@@ -40,18 +44,9 @@ format:
 	$(SDK_TOOLING) quality format --dotnet
 
 ifneq ($(filter check-distribution test-nuget,$(MAKECMDGOALS)),)
-# NuGet acceptance verifies the same declarations and framework before running managed tests.
-check-header native-verify test-managed: test-nuget
+# NuGet acceptance runs the same managed source tests before packing.
+test-managed: test-nuget
 else
-native-verify:
-	$(SDK_TOOLING) xcframework --verify
-ifneq ($(filter native-verify,$(MAKECMDGOALS)),)
-# Native verification also checks the retained headers and module map.
-check-header: native-verify
-else
-check-header:
-	$(SDK_TOOLING) c-headers check
-endif
-test-managed:
+test-managed: prepare-native
 	$(SDK_TOOLING) python -m distribution.nuget --source-only
 endif
