@@ -18,7 +18,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--build-only", action="store_true", help="Compile without launching apps")
     args = parser.parse_args(argv)
-    env = dict(os.environ, SDK_TOOLING_LOCAL_FRAMEWORKS="1")
+    env = os.environ.copy()
     build = [
         "swift",
         "build",
