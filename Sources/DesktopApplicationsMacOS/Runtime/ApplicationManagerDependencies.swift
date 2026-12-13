@@ -20,6 +20,9 @@ struct ApplicationManagerDependencies {
   private(set) var installedApplicationURL: @MainActor @Sendable (NSWorkspace, String) -> URL? = {
     _, _ in nil
   }
+  private(set) var installedApplicationURLs: @MainActor @Sendable (NSWorkspace, String) -> [URL] = {
+    _, _ in []
+  }
   private(set) var requestOpening: @MainActor @Sendable (NSWorkspace, URL) -> Bool = { _, _ in false
   }
   private(set) var requestConfiguredApplicationOpening:
@@ -56,6 +59,9 @@ struct ApplicationManagerDependencies {
       },
       installedApplicationURL: { workspace, bundleIdentifier in
         workspace.urlForApplication(withBundleIdentifier: bundleIdentifier)
+      },
+      installedApplicationURLs: { workspace, bundleIdentifier in
+        workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier)
       },
       requestOpening: { workspace, url in
         workspace.open(url)

@@ -33,6 +33,15 @@ including case and whitespace. It uses the same fresh metadata source and
 returns `invalidApplicationBundleURL` for a missing or different identifier.
 The identifier check and the OS launch request are separate operations.
 
+Use `openRegisteredApplication(bundleIdentifier:configuration:)` to try the
+preferred application and then the remaining registered installations in
+order. It requires fresh bundle metadata matching the trimmed identifier
+exactly, including case. Missing, invalid and duplicate registrations are
+skipped. If no registration exists the request returns
+`installedApplicationNotFound`; if every candidate is stale it returns the
+first validation failure. A request dispatched to AppKit ends the search even
+if AppKit rejects it.
+
 Lifecycle streams register notification observers synchronously before returning.
 Call `events()` for all lifecycle notifications or pass a set, such as
 `events(lifecycles: [.launched])`, to observe specific kinds. An empty set ends

@@ -23,7 +23,7 @@ extension ApplicationManager {
     guard let value = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier) else {
       return []
     }
-    return workspace.urlsForApplications(withBundleIdentifier: value)
+    return dependencies.installedApplicationURLs(workspace, value)
   }
 
   /// Resolves an explicit app name within caller-selected application directories.

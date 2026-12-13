@@ -29,6 +29,51 @@ extension ApplicationManager {
       configuration: configuration)
   }
 
+  /// Tries the preferred registered application, then other installations in registry order.
+  /// Each distinct URL must have fresh metadata matching the trimmed identifier exactly.
+  /// Missing or invalid bundles allow another attempt. An OS rejection ends the search.
+  /// Throws `CancellationError` if cancelled before dispatch or while awaiting the OS.
+  public func openRegisteredApplication(
+    bundleIdentifier: String,
+    configuration: NSWorkspace.OpenConfiguration
+  ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationLaunchError> {
+    if Task.isCancelled { throw CancellationError() }
+    guard let identifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
+    else { return .failed(.invalidBundleIdentifier) }
+
+    var tried: Set<URL> = []
+    var firstStale: ApplicationLaunchError?
+    func attempt(_ url: URL) async throws(CancellationError)
+      -> ApplicationRequestResult<ApplicationLaunchError>?
+    {
+      guard tried.insert(url.standardized).inserted else { return nil }
+      let result = try await openApplication(
+        at: url, expectedBundleIdentifier: identifier, configuration: configuration)
+      switch result {
+      case .failed(let error)
+      where error == .applicationBundleNotFound
+        || error == .invalidApplicationBundleURL:
+        if firstStale == nil { firstStale = error }
+        return nil
+      default:
+        return result
+      }
+    }
+
+    if let preferred = installedApplicationURL(matchingBundleIdentifier: identifier),
+      let result = try await attempt(preferred)
+    {
+      return result
+    }
+    if Task.isCancelled { throw CancellationError() }
+    let registrations = dependencies.installedApplicationURLs(workspace, identifier)
+    if Task.isCancelled { throw CancellationError() }
+    for candidate in registrations {
+      if let result = try await attempt(candidate) { return result }
+    }
+    return .failed(firstStale ?? .installedApplicationNotFound)
+  }
+
   /// Validates and opens the application bundle asynchronously.
   /// An expected identifier must match fresh bundle metadata, using the supplied spelling.
   /// A missing or different identifier returns `invalidApplicationBundleURL`.
