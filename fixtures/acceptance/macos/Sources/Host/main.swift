@@ -70,6 +70,13 @@ func run() async throws {
     let owned = NSRunningApplication(processIdentifier: snapshot.processIdentifier)!
     defer { if !owned.isTerminated { _ = owned.forceTerminate() } }
     try require(snapshot.identity.startTime != 0, "Native creation metadata unavailable")
+    let instance = await Task.detached {
+      RunningApplicationInstance.capture(processIdentifier: snapshot.processIdentifier)
+    }.value
+    guard let instance, instance.bundleIdentifier == bundle else {
+      throw AcceptanceError.failed("Could not record the owned application off the main actor")
+    }
+    try await require(Task.detached { instance.isCurrent() }.value, "Owned application changed")
     let stale = ApplicationSnapshot(
       identity: ApplicationProcessIdentity(
         processID: snapshot.identity.processID, startTime: snapshot.identity.startTime + 1),
@@ -96,6 +103,8 @@ func run() async throws {
         "Owned force termination rejected")
       try await wait { owned.isTerminated }
     }
+    try await require(
+      !Task.detached { instance.isCurrent() }.value, "Terminated application passed revalidation")
     try await wait {
       events.contains {
         $0.application.processIdentifier == snapshot.processIdentifier && $0.lifecycle == .launched

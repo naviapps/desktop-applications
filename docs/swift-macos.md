@@ -12,6 +12,15 @@ the expected value and the remaining spelling must match the running application
 exactly. Accepted requests do not guarantee foreground activation, termination or
 saved documents.
 
+Use `RunningApplicationInstance.capture(processIdentifier:)` when another native
+resource is associated with a process and the host needs to recheck the same
+launched instance before using that resource. `capture` and `isCurrent()` can run
+synchronously off the main actor. The token retains the AppKit application and
+its exact launch date, and a missing launch date prevents capture. For foreground
+ownership, `captureFrontmost()` and `isCurrentFrontmost()` sample the frontmost
+application on the main actor. These checks do not activate an application, hold
+focus, or make a later OS operation atomic.
+
 Opening by bundle identifier rechecks a standard macOS bundle's current
 identifier before dispatch, ignoring ASCII letter case. It reads
 `Contents/Info-macos.plist` if present, otherwise `Contents/Info.plist`, from a

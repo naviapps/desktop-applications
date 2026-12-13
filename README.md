@@ -129,8 +129,10 @@ reuse their generation without copying the installation key.
 
 ## Swift usage
 
-AppKit adapters are main-actor isolated. Read a fresh snapshot before selecting a
-process operation; an accepted OS request does not guarantee its eventual effect.
+`ApplicationManager` is main-actor isolated. Read a fresh snapshot before
+selecting a process operation; an accepted OS request does not guarantee its
+eventual effect. `RunningApplicationInstance` offers synchronous off-main
+capture and revalidation by PID.
 
 ```swift
 import DesktopApplications
