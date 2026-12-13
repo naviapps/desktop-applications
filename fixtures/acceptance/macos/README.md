@@ -7,7 +7,7 @@ unique bundle identifier and a temporary work root. It does not change permissio
 
 Prepare the pinned tools using [development and validation](../../../README.md#development-and-validation)
 and select full Xcode through `DEVELOPER_DIR` if needed. Generate the local
-framework once with `mise exec -- make prepare-native`. From the repository root,
+framework once with `mise run prepare-native`. From the repository root,
 the deterministic state test runs without launching an application.
 
 ```sh

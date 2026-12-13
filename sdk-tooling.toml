@@ -23,7 +23,7 @@ commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["make", "test-distribution-tools"],
+  ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers"],
 ]
 

@@ -24,7 +24,7 @@ Shortcuts and action plans belong to
 ## Install from Swift
 
 Check out the SDK at a reviewed full commit and generate its XCFramework with
-`mise exec -- make prepare-native`. First prepare the tools and Cargo dependencies
+`mise run prepare-native`. First prepare the tools and Cargo dependencies
 in [development and validation](#development-and-validation).
 
 A consumer can select `DesktopApplications` and `DesktopApplicationsMacOS` from
@@ -71,7 +71,7 @@ desktop-applications = { git = "https://github.com/naviapps/desktop-applications
 ```
 
 For C on macOS 26 or later, generate the XCFramework with
-`mise exec -- make prepare-native`, then install `CDesktopApplications.framework` from
+`mise run prepare-native`, then install `CDesktopApplications.framework` from
 `Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64`, preserving its
 framework symlinks and retained notices. Include
 `<CDesktopApplications/desktop_applications.h>` and use Clang from the macOS
@@ -171,10 +171,10 @@ covers the previous NuGet package and its Windows Shell icon and metadata APIs.
 
 Run checks from the SDK root. For Swift, select full Xcode with Swift 6.3 or
 newer on macOS 26 or later. Set `DEVELOPER_DIR` if you have multiple versions.
-Run `make test` to prepare the XCFramework and test Swift.
+Run `mise run test` to prepare the XCFramework and test Swift.
 
 For Rust changes, install the [pinned Rust toolchain](rust-toolchain.toml) and a
-host linker. Run `cargo fetch --locked` once, then `make check-source` for
+host linker. Run `cargo fetch --locked` once, then `mise run --skip-tools check-source` for
 formatting, Clippy and workspace tests.
 
 The full macOS check combines Swift and Rust. Use mise 2026.10.15 or
@@ -186,10 +186,10 @@ mise trust mise.toml
 mise install
 mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
 mise exec -- cargo fetch --locked
-mise exec -- make check
+mise run check
 ```
 
-`make check` runs the Rust source checks, binding validation, strict Swift
+`mise run check` runs the Rust source checks, binding validation, strict Swift
 tests and a standalone SwiftPM consumer. Mise selects
 the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
@@ -200,14 +200,14 @@ fixture and executes a C client against the verified DLL.
 
 ### Focused checks and consumers
 
-| Command from the repository root   | Evidence                                                   |
-| ---------------------------------- | ---------------------------------------------------------- |
-| `make check-source`                | Rust formatting, Clippy and workspace tests                |
-| `mise exec -- make check-bindings` | Shared lint and generated C header validation              |
-| `mise exec -- make lint`           | Owned-source formatting and semantic lint                  |
-| `mise exec -- make test-consumer`  | Strict build and execution of the external SwiftPM fixture |
+| Command from the repository root        | Evidence                                                   |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `mise run --skip-tools check-source`    | Rust formatting, Clippy and workspace tests                |
+| `mise run check-bindings`               | Shared lint and generated C header validation              |
+| `mise run sdk-tooling -- quality check` | Owned-source formatting and semantic lint                  |
+| `mise run test-consumer`                | Strict build and execution of the external SwiftPM fixture |
 
-Use `mise exec -- make format` to format owned source. The quality
+Use `mise run sdk-tooling -- quality format` to format owned source. The quality
 commands skip native artifacts and the original notices under `ThirdParty/`.
 
 `test-consumer` builds and runs `fixtures/consumers/swift` against a temporary
@@ -216,7 +216,7 @@ products with synthetic identifiers, caches and process validation.
 
 ### Distribution validation
 
-Run `mise exec -- make check-distribution` on macOS to test the
+Run `mise run check-distribution` on macOS to test the
 [distribution drivers](distribution) and exercise the installed Rust and C clients.
 
 Maintainers can run distribution checks in SDK Tooling for a reviewed commit on
@@ -233,7 +233,8 @@ To exercise the installed Rust and C clients locally, run the following from a
 clean committed checkout on owned macOS:
 
 ```sh
-mise exec -- make test-installed-consumers
+mise run prepare-native
+mise run sdk-tooling -- rust-c-consumers
 ```
 
 The [Rust Git client](fixtures/consumers/rust/src/main.rs)
@@ -275,15 +276,15 @@ runs this gate on Windows x64.
 
 ### Native artifacts and notices
 
-`make prepare-native` verifies and reuses a matching framework or regenerates it
+`mise run prepare-native` verifies and reuses a matching framework or regenerates it
 under the ignored `Artifacts/` directory. It generates the C header and module
 map before packaging. Source checks compare them with the bundled copies. The
 `[native]` section of [`sdk-tooling.toml`](sdk-tooling.toml) declares the native
 framework policy.
 
 ```sh
-mise exec -- make prepare-native
-mise exec -- make native-verify
+mise run prepare-native
+mise run sdk-tooling -- xcframework --verify
 ```
 
 The builder verifies source inputs, locked dependency bytes and notices, exports,
