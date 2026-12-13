@@ -12,33 +12,12 @@ final class DesktopApplicationsMacOSSourceBoundaryTests: XCTestCase {
     )
   }
 
-  func testDuplicateActivationDependencyInjectionStaysOutOfPublicSurface() throws {
-    let source = try packageFileText(
-      relativePath:
-        "Sources/DesktopApplicationsMacOS/DuplicateActivation/ApplicationDuplicateActivationCoordinator.swift"
-    )
-
-    let failureMessage =
-      "ApplicationDuplicateActivationCoordinator should expose only bundle identifier and "
-      + "notification-name configuration; dependency injection stays internal."
-
-    XCTAssertFalse(
-      containsPublicInitializer(
-        withParameterLabels: ["bundleIdentifier", "notificationName", "dependencies"],
-        in: source
-      ),
-      failureMessage
-    )
-  }
-
   func testAppKitSupportTypesStayInternal() throws {
     let sourceText = try packageSourceFilesText(relativeRoot: "Sources/DesktopApplicationsMacOS")
     let internalSupportTypes = [
       "ApplicationManagerDependencies",
       "ApplicationEventSource",
       "WorkspaceApplicationEventSource",
-      "ApplicationDuplicateActivationCoordinatorDependencies",
-      "ApplicationDuplicateActivationNotificationCenter",
     ]
 
     for internalSupportType in internalSupportTypes {

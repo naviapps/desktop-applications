@@ -64,9 +64,6 @@ its timeout and owns the observing task. Bundle identifiers retain Swift's
 canonical Unicode equality after trimming the requested identifier. The stream
 and wait return the snapshot exactly as it was recorded.
 
-The duplicate activation coordinator is notification-based coordination, not an
-exclusive ownership lock; the host decides whether another instance should exit.
-
 ## Native applications
 
 The name-based installed application lookup searches the supplied directories in
