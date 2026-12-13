@@ -23,12 +23,8 @@ Shortcuts and action plans belong to
 
 ## Install from Swift
 
-Check out the SDK at a reviewed full commit and generate its XCFramework with
-`mise exec -- make prepare-native`. First prepare the tools and Cargo dependencies
-in [development and validation](#development-and-validation).
-
-A consumer can select `DesktopApplications` and `DesktopApplicationsMacOS` from
-that local checkout. The following `Package.swift` assumes sibling directories.
+Add the published Swift package and select `DesktopApplications` and
+`DesktopApplicationsMacOS`. SwiftPM downloads and verifies the release framework.
 
 ```swift
 // swift-tools-version: 6.3
@@ -38,7 +34,7 @@ let package = Package(
   name: "ApplicationClient",
   platforms: [.macOS(.v26)],
   dependencies: [
-    .package(path: "../desktop-applications")
+    .package(url: "https://github.com/naviapps/desktop-applications", exact: "0.1.0")
   ],
   targets: [
     .executableTarget(
@@ -51,9 +47,8 @@ let package = Package(
 )
 ```
 
-The package has no Swift package dependencies. Supply the executable's source
-under `Sources/ApplicationClient/`, then run `swift build`. Choose a newer accepted
-full revision when updating the SDK.
+The SDK has no Swift package dependencies. Supply the executable's source under
+`Sources/ApplicationClient/`, then run `swift build`.
 
 Existing remote SwiftPM pins can continue to use revisions that carry the
 framework, including `899378d12652b51afbbeb67b223a93bb6940b50b`.
@@ -192,6 +187,9 @@ mise exec -- make check
 `make check` runs the Rust source checks, binding validation, strict Swift
 tests and a standalone SwiftPM consumer. Mise selects
 the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
+To use a locally generated framework in a direct Swift command, run
+`mise exec -- make prepare-native` and set `SDK_TOOLING_LOCAL_FRAMEWORKS=1`
+for that command.
 
 The [SDK workflow](.github/workflows/check.yml) runs the same Swift tests and
 standalone consumer on macOS 26 and 27. The Windows x64 job runs the Rust

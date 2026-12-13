@@ -25,6 +25,7 @@ check-header: prepare-native
 	$(SDK_TOOLING) c-headers check
 generate-header:
 	$(SDK_TOOLING) c-headers generate
+test: export SDK_TOOLING_LOCAL_FRAMEWORKS := 1
 test: prepare-native
 	swift test $(SWIFT_FLAGS)
 test-consumer: prepare-native

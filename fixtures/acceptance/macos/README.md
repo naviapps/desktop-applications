@@ -11,7 +11,7 @@ framework once with `mise exec -- make prepare-native`. From the repository root
 the deterministic state test runs without launching an application.
 
 ```sh
-mise exec -- swift test \
+SDK_TOOLING_LOCAL_FRAMEWORKS=1 mise exec -- swift test \
   --filter ApplicationManagerOpeningCancellationTests/testCancellationBeforeBeginSkipsDispatchAndResumesOnceDespiteLateCallbacks \
   -Xswiftc -warnings-as-errors
 ```
