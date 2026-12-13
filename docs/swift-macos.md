@@ -18,8 +18,11 @@ identifier before dispatch, ignoring ASCII letter case. It reads
 regular file up to 4 MiB. A readable, different identifier returns
 `installedApplicationNotFound`. If metadata cannot be verified in this layout,
 the usual bundle validation still applies. Opening by file URL validates the
-caller-selected installation without checking its identifier. The identifier
-check and the OS launch request are separate operations.
+caller-selected installation. Pass `expectedBundleIdentifier` to a configured
+URL request to require a readable identifier matching the supplied spelling,
+including case and whitespace. It uses the same fresh metadata source and
+returns `invalidApplicationBundleURL` for a missing or different identifier.
+The identifier check and the OS launch request are separate operations.
 
 Lifecycle streams register notification observers synchronously before returning.
 Use `events()` for all lifecycle notifications or `events(lifecycles:)` to

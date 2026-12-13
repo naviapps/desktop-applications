@@ -30,17 +30,24 @@ extension ApplicationManager {
   }
 
   /// Validates and opens the application bundle asynchronously.
+  /// An expected identifier must match fresh bundle metadata, using the supplied spelling.
+  /// A missing or different identifier returns `invalidApplicationBundleURL`.
   /// Throws `CancellationError` if cancellation wins completion. Cancellation
   /// ends the wait without withdrawing a dispatched OS request.
   public func openApplication(
     at url: URL,
+    expectedBundleIdentifier: String? = nil,
     configuration: NSWorkspace.OpenConfiguration
   ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationLaunchError> {
     try await requestOpening(
-      validatedExecutableURL(for: url).map { _ in url }, configuration: configuration)
+      validatedExecutableURL(for: url, expectedBundleIdentifier: expectedBundleIdentifier)
+        .map { _ in url },
+      configuration: configuration)
   }
 
-  private func validatedExecutableURL(for url: URL) -> Result<URL, ApplicationLaunchError> {
+  private func validatedExecutableURL(
+    for url: URL, expectedBundleIdentifier: String? = nil
+  ) -> Result<URL, ApplicationLaunchError> {
     guard url.isFileURL else { return .failure(.invalidApplicationBundleURL) }
     guard url.pathExtension.lowercased() == "app" else {
       return .failure(.invalidApplicationBundleURL)
@@ -49,6 +56,15 @@ extension ApplicationManager {
       return .failure(.applicationBundleNotFound)
     }
     guard dependencies.directoryExists(url) else { return .failure(.invalidApplicationBundleURL) }
+    if let expectedBundleIdentifier {
+      // Check the bounded, uncached metadata before asking Foundation to open the bundle.
+      let identifier =
+        ApplicationBundleMetadata.installedInfo(at: url)["CFBundleIdentifier"]
+        as? String
+      guard identifier == expectedBundleIdentifier else {
+        return .failure(.invalidApplicationBundleURL)
+      }
+    }
     guard
       let bundleInfo = dependencies.applicationBundleInfo(url),
       bundleInfo.packageType == "APPL",
