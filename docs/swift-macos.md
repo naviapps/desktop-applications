@@ -30,6 +30,13 @@ application snapshots. Notifications received after subscription buffer until
 consumed; notifications from before subscription are not replayed. Cancel the
 consuming task to end observation and remove the stream's observers.
 
+Use `runningApplicationChanges()` to refresh a list of running applications. It
+subscribes immediately to workspace membership and activation-policy changes,
+including when an already running app switches between regular and accessory.
+Subscribe before reading the initial `runningApplications(activationPolicy:)`
+snapshot, then requery with the same filter after each coalesced invalidation.
+Cancel the consuming task to end observation.
+
 Configured application opening uses `try await` and throws `CancellationError`
 when cancellation wins completion. An already cancelled task skips lookup,
 validation and dispatch. Cancellation after dispatch ends the wait promptly;
