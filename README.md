@@ -288,6 +288,8 @@ generated framework with `Artifacts/native-build.json` for its verified source.
 
 The build gathers registry notices from the archives pinned in `Cargo.lock`.
 Manually retained notices and Rust runtime provenance live under `ThirdParty/`.
+The build verifies the Rust standard library HTML from the pinned compiler
+against that provenance.
 The framework includes the original notice bodies in `Resources/ThirdPartyNotices.txt`.
 
 ### Repository layout
