@@ -314,6 +314,14 @@ pub fn terminate(target: &ApplicationSnapshot, force: bool) -> Result<(), Error>
 
 /// Launches an explicit executable directly without a shell or PATH lookup.
 pub fn launch(executable: &str, arguments: &[String]) -> Result<u32, Error> {
+    launch_process(executable, arguments).map(|child| child.id())
+}
+
+/// Launches an explicit executable and returns its owned process handle.
+pub fn launch_process(
+    executable: &str,
+    arguments: &[String],
+) -> Result<std::process::Child, Error> {
     let path = Path::new(executable);
     if !path.is_absolute()
         || !path
@@ -332,11 +340,10 @@ pub fn launch(executable: &str, arguments: &[String]) -> Result<u32, Error> {
         }
         Err(error) => return Err(Error::Native(error.raw_os_error().unwrap_or(0) as u32)),
     }
-    let child = std::process::Command::new(path)
+    std::process::Command::new(path)
         .args(arguments)
         .spawn()
-        .map_err(|e| Error::Native(e.raw_os_error().unwrap_or(0) as u32))?;
-    Ok(child.id())
+        .map_err(|e| Error::Native(e.raw_os_error().unwrap_or(0) as u32))
 }
 
 #[cfg(test)]

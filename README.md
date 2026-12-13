@@ -1,6 +1,6 @@
 # DesktopApplications
 
-Application identity, discovery and lifecycle SDK for Rust, Swift, C and .NET.
+Application identity, discovery and lifecycle SDK for Rust, Swift and C.
 
 Rust owns identifier normalization, recorded process validation, lifecycle
 reconciliation and bounded resource-cache decisions. Native adapters own OS
@@ -17,7 +17,7 @@ Shortcuts and action plans belong to
 | Swift shared values and cache API                        | [DesktopApplications guide](docs/swift.md)                 |
 | AppKit discovery, opening and lifecycle API              | [DesktopApplicationsMacOS guide](docs/swift-macos.md)      |
 | C result buffers and failures                            | [C ownership and failures](#c-ownership-and-failures)      |
-| .NET installation and Windows usage                      | [.NET guide](bindings/dotnet/README.md)                    |
+| Win32 application discovery and lifecycle                | [Windows usage](#windows-usage)                            |
 | Contributor setup, checks, native artifacts and CI scope | [Development and validation](#development-and-validation)  |
 | Owned macOS lifecycle and cancellation acceptance        | [macOS fixture guide](fixtures/acceptance/macos/README.md) |
 
@@ -90,7 +90,7 @@ that framework and does not need Rust or a source checkout.
 ## C ownership and failures
 
 The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 4 and generates `desktop_applications.h`.
-Keep headers, managed bindings and native binaries from one SDK build. JSON inputs
+Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
 
@@ -98,7 +98,7 @@ lengths; a null/length check cannot establish arbitrary pointer validity.
 when no result owner can be returned. Null indicates rejected null or oversized
 input, or a caught native panic. It is not a typed application rejection. A
 nonnull result contains either a `value` or an `error` JSON property. Windows
-operation results additionally carry a `result` or `failure` inside `value`, as used by the [.NET adapter](bindings/dotnet/README.md).
+operation results additionally carry a `result` or `failure` inside `value`.
 
 Use `desktop_applications_observation_start`, `desktop_applications_observation_poll`
 and `desktop_applications_observation_destroy` for Windows lifecycle sampling.
@@ -148,12 +148,22 @@ separately from typed `ApplicationRequestResult` failures. The
 [macOS API guide](docs/swift-macos.md)
 explains opening, subscriptions and resource lookup.
 
-## Install from .NET
+## Windows usage
 
-See the [NuGet guide](bindings/dotnet/README.md#install-and-load-native-assets)
-for package installation and a portable first call. It also covers
-[Windows applications](bindings/dotnet/README.md#query-windows-applications)
-and the managed resource APIs.
+Rust clients can add `desktop-applications-windows` from the same pinned Git
+revision as `desktop-applications`. The module queries running and foreground
+applications, launches an executable, requests activation or termination, and
+samples lifecycle events. Use a fresh process snapshot before requesting an
+effect. The Windows adapter rechecks the process creation time and application
+identity before acting.
+
+C clients use `desktop_applications.h`, `desktop_applications.dll` and its MSVC
+import library from the same [accepted x64 build](#native-acceptance). The
+[standalone C client](fixtures/consumers/c/main.c) shows buffer, query and
+lifecycle sampler ownership.
+
+The [historical .NET guide](https://github.com/naviapps/desktop-applications/blob/3754ec49a8e0fc27c9eb82c819de40497453ddc0/bindings/dotnet/README.md)
+covers the previous NuGet package and its Windows Shell icon and metadata APIs.
 
 ## Development and validation
 
@@ -164,7 +174,7 @@ Run `make test` to prepare the XCFramework and test Swift.
 For Rust core changes, install the pinned Rust toolchain and a host linker, then
 run `cargo test --locked -p desktop-applications`. [Rust toolchain](rust-toolchain.toml)
 
-The full macOS check combines Swift, Rust and .NET 10. Use mise 2026.10.15 or
+The full macOS check combines Swift and Rust. Use mise 2026.10.15 or
 later. Review the [mise configuration](mise.toml), then install the pinned tools
 and both macOS Rust targets before fetching the locked Cargo dependencies.
 
@@ -176,13 +186,14 @@ mise exec -- cargo fetch --locked
 mise exec -- make check
 ```
 
-`make check` runs lint, Rust workspace tests (including the Windows fixture), managed
-MSTest cases, strict Swift tests and a standalone SwiftPM consumer. Mise selects
+`make check` runs lint, Rust workspace tests, header validation, strict Swift
+tests and a standalone SwiftPM consumer. Mise selects
 the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 The [SDK workflow](.github/workflows/check.yml) runs the same Swift tests and
 standalone consumer on macOS 26 and 27. The Windows x64 job runs the Rust
-workspace tests and the .NET binding tests against a DLL built from source.
+workspace tests. The distribution workflow runs the owned Win32 lifecycle
+fixture and executes a C client against the verified DLL.
 
 ### Focused checks and consumers
 
@@ -190,21 +201,7 @@ workspace tests and the .NET binding tests against a DLL built from source.
 | --------------------------------- | ---------------------------------------------------------- |
 | `mise exec -- make lint`          | Owned-source formatting and semantic lint                  |
 | `mise exec -- make test-rust`     | Rust workspace tests, including the Windows fixture        |
-| `mise exec -- make test-managed`  | Managed API contracts                                      |
 | `mise exec -- make test-consumer` | Strict build and execution of the external SwiftPM fixture |
-
-The .NET test project restores its pinned MSTest SDK from its test-only
-NuGet configuration. The `DesktopApplicationsNativeLibrary` MSBuild property
-copies a selected native library beside the managed output for source checks.
-After `make test-managed`, rerun a named case from the built test project and
-write a TRX report under its ignored output directory.
-
-```sh
-tests=bindings/dotnet/tests/DesktopApplications.Tests
-mise exec -- dotnet run --no-build --configuration Release --project "$tests" -- \
-  --filter 'FullyQualifiedName~BundleIdentifierNormalizesWhitespace' \
-  --report-trx --results-directory "$PWD/$tests/obj/TestResults"
-```
 
 Use `mise exec -- make format` to format owned source. The quality
 commands skip native artifacts and the original notices under `ThirdParty/`.
@@ -216,14 +213,12 @@ products with synthetic identifiers, caches and process validation.
 ### Distribution validation
 
 Run `mise exec -- make check-distribution` on macOS to test the
-[distribution drivers](distribution) and run the [local NuGet checks](#local-nuget-checks).
+[distribution drivers](distribution) and exercise the installed Rust and C clients.
 
 Maintainers can run distribution checks in SDK Tooling for a reviewed commit on
 `main`. The `[distribution]` section of [`sdk-tooling.toml`](sdk-tooling.toml)
-selects the platform checks and NuGet package inputs. The workflow combines the
-verified Windows x64 and macOS native assets into a single NuGet package. Independent consumers restore
-and run the same package on both macOS architectures and on Windows x64.
-Set `windows-on-arm=true` to add a Windows 11 ARM64 consumer of the x64 package.
+selects the platform checks. The workflow checks macOS and Windows x64 and
+archives the verified native artifacts with their receipts.
 
 ```sh
 gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
@@ -247,42 +242,15 @@ discovering or controlling applications. A shallow checkout needs a complete loc
 mirror or bundle. Run `mise run sdk-tooling -- rust-c-consumers --git-source <path>`
 to use that source.
 
-### Local NuGet checks
-
-On macOS, `mise exec -- make test-nuget` tests the managed contracts and runs an
-independent consumer against a temporary package from the verified framework.
-To keep the accepted macOS ARM64 and x64 package and its SHA-256 receipt in
-`.native-build/macos-packages/`, run:
-
-```sh
-mise exec -- make prepare-native
-mise run sdk-tooling -- python -m distribution.nuget --retain-packages
-```
-
-Move the previous feed aside before regenerating it.
-To pack all three runtimes locally, put the accepted Windows DLL and native
-receipt for this source under `.native-build/windows/win-x64/`:
-
-```sh
-mise exec -- make prepare-native
-mise run sdk-tooling -- distribution pack-nuget \
-  --runtime osx-arm64 --runtime osx-x64 --runtime win-x64
-mise run sdk-tooling -- nuget-consumer \
-  .native-build/packages/NaviApps.DesktopApplications.0.1.0.nupkg
-```
-
-The packer verifies both native receipts and writes the combined package with its SHA-256 receipt.
-
 ### Native acceptance
 
 Use the [owned macOS fixture guide](fixtures/acceptance/macos/README.md)
 for application lifecycle and opening-cancellation acceptance.
 
-On an owned, isolated Windows 11 ARM64 worker, use native ARM64 Python, Rust
-and MSVC. Install the `x86_64-pc-windows-msvc` Rust standard library and the
-x64 .NET SDK pinned in [`global.json`](global.json). Set `DOTNET_BIN` to its
-absolute path. Review [`mise.toml`](mise.toml), then install the pinned Python,
-uv and cbindgen from the SDK root:
+On an owned, isolated Windows x64 or Windows 11 ARM64 worker, use native Python,
+Rust and MSVC with the `x86_64-pc-windows-msvc` Rust target and MSVC libraries.
+Review [`mise.toml`](mise.toml), then install the pinned Python, uv and cbindgen
+from the SDK root.
 
 ```powershell
 mise trust mise.toml
@@ -294,15 +262,12 @@ A pre-provisioned worker with pinned `cbindgen` on PATH can run the same fixture
 through `python -I -B "$tooling/ci/run_sdk_tooling.py" python -m distribution.verify_windows`.
 Set `$tooling` to a checkout of the revision pinned in `sdk-tooling.toml`.
 
-The gate builds Rust and C ABI tests, runs MSTest, exercises application
-lifecycle with an owned x64 Win32 child, and verifies a clean `win-x64` NuGet
-consumer. Run it from a clean committed checkout or an exact source capture.
-With an artifact directory configured, `sdk-windows/win-x64` receives the
-accepted Windows build and its receipt.
-
-On an owned Windows x64 worker, add `--native-aot` to run the native executable
-with JSON reflection disabled and check Shell resources for the fixture. The
-hosted distribution workflow runs this check on Windows x64.
+The gate runs Rust workspace tests, executes a C client against the staged x64
+DLL, and exercises application discovery, observation and termination with an
+owned Win32 child. Run it from a clean committed checkout or an exact source
+capture. With an artifact directory configured, `sdk-windows/win-x64` receives
+the accepted Windows build and its receipt. The hosted distribution workflow
+runs this gate on Windows x64.
 
 ### Native artifacts and notices
 
@@ -322,19 +287,15 @@ deployment target and packaged output hashes. The distribution check archives th
 generated framework with `Artifacts/native-build.json` for its verified source.
 
 The framework retains verbatim notice bodies in `Resources/ThirdPartyNotices.txt`.
-Original notices and Rust runtime provenance remain under `ThirdParty/`; NuGet
-packages retain the original notice files. Local packaging does not publish to a feed.
+Original notices and Rust runtime provenance remain under `ThirdParty/`.
 
 ### Repository layout
 
-Rust crates live in `crates/`. Rust core integration tests own shared identity
-and lifecycle behavior. Swift and .NET verify public value semantics, native data and error
-decoding, resource ownership and adapter behavior.
-Swift uses `Sources/` and `Tests/`; .NET uses `bindings/dotnet/src/` and
-`bindings/dotnet/tests/`. Independent package consumers live in `fixtures/consumers/`.
-The standalone native apps live in `fixtures/acceptance/`. The Rust workspace
-includes the Windows x64 test target for the .NET acceptance driver. The scripts
-for building and checking release packages live in `distribution/`.
+Rust crates live in `crates/`. Rust tests own shared identity and lifecycle
+behavior. Swift tests in `Tests/` cover resource ownership and the AppKit adapter
+in `Sources/`. Independent consumers live in `fixtures/consumers/`.
+The standalone native apps and Windows Rust acceptance driver live in
+`fixtures/acceptance/`. The native distribution checks live in `distribution/`.
 
 ## License
 

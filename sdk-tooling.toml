@@ -18,15 +18,6 @@ rust_packages = ["desktop-applications"]
 framework = "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework"
 header = "desktop_applications.h"
 
-[checks.windows_bindings]
-packages = ["desktop-applications-ffi"]
-projects = ["bindings/dotnet/tests/DesktopApplications.Tests/DesktopApplications.Tests.csproj"]
-
-[checks.nuget]
-package_id = "NaviApps.DesktopApplications"
-fixtures = ["fixtures/consumers/dotnet/Program.cs"]
-windows_x64 = true
-
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
@@ -40,19 +31,5 @@ commands = [
 commands = [
   ["rustup", "install", "--no-self-update"],
   ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  [
-    "sdk-tooling",
-    "windows",
-    "-m",
-    "distribution.verify_windows",
-    "--native-aot",
-  ],
+  ["sdk-tooling", "windows", "-m", "distribution.verify_windows"],
 ]
-
-[distribution.nuget]
-package_id = "NaviApps.DesktopApplications"
-project = "bindings/dotnet/src/NaviApps.DesktopApplications/NaviApps.DesktopApplications.csproj"
-nuget_config = "bindings/dotnet/NuGet.Config"
-readme = "bindings/dotnet/README.md"
-license = "LICENSE"
-require_all = true

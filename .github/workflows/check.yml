@@ -22,4 +22,4 @@ jobs:
     with:
       platform: ${{ inputs.platform || 'all' }}
       prepare-native: true
-      windows: bindings
+      windows: rust

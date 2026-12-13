@@ -178,7 +178,7 @@ mod observation_tests {
             frontmost: None,
         };
 
-        // The public managed observer sends each native sample through this validation.
+        // The public observer sends each native sample through this validation.
         ApplicationState::default().reconcile(&current).unwrap();
         assert_eq!(reads, 1);
         assert_eq!(current.applications, [other, old]);

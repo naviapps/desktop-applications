@@ -24,6 +24,8 @@ dependencies = [
 name = "desktop-applications-test-target"
 version = "0.1.0"
 dependencies = [
+ "desktop-applications",
+ "desktop-applications-windows",
  "serde_json",
  "windows-sys",
 ]
