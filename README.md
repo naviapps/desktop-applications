@@ -286,8 +286,9 @@ The builder verifies source inputs, locked dependency bytes and notices, exports
 deployment target and packaged output hashes. The distribution check archives the
 generated framework with `Artifacts/native-build.json` for its verified source.
 
-The framework retains verbatim notice bodies in `Resources/ThirdPartyNotices.txt`.
-Original notices and Rust runtime provenance remain under `ThirdParty/`.
+The build gathers registry notices from the archives pinned in `Cargo.lock`.
+Manually retained notices and Rust runtime provenance live under `ThirdParty/`.
+The framework includes the original notice bodies in `Resources/ThirdPartyNotices.txt`.
 
 ### Repository layout
 
@@ -299,5 +300,5 @@ The standalone native apps and Windows Rust acceptance driver live in
 
 ## License
 
-This project is available under the [MIT License](LICENSE). Third-party components
-retain their original notices in [ThirdParty](ThirdParty).
+This project is available under the [MIT License](LICENSE). See [native artifacts
+and notices](#native-artifacts-and-notices) for dependency notices.
