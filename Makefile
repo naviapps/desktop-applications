@@ -1,10 +1,12 @@
 .DEFAULT_GOAL := check
 SDK_TOOLING ?= mise run sdk-tooling --
 SWIFT_FLAGS := -Xswiftc -warnings-as-errors
-.PHONY: check check-source check-distribution native prepare-native native-verify check-header generate-header test test-consumer test-installed-consumers test-rust test-distribution-tools lint format clean
-check: check-source test test-consumer
+.PHONY: check check-source check-bindings check-distribution native prepare-native native-verify check-header generate-header test test-consumer test-installed-consumers test-rust test-distribution-tools lint format clean
+check: check-source check-bindings test test-consumer
 
-check-source: lint check-header test-rust
+check-source: test-rust
+
+check-bindings: lint check-header
 
 check-distribution: test-distribution-tools test-installed-consumers
 clean:
@@ -32,5 +34,6 @@ test-installed-consumers: prepare-native
 test-distribution-tools:
 	$(SDK_TOOLING) python -m unittest discover -s distribution/tests -v
 test-rust:
+	cargo fmt --all -- --check
 	cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 	cargo test --workspace --locked --offline

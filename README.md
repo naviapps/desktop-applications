@@ -173,8 +173,9 @@ Run checks from the SDK root. For Swift, select full Xcode with Swift 6.3 or
 newer on macOS 26 or later. Set `DEVELOPER_DIR` if you have multiple versions.
 Run `make test` to prepare the XCFramework and test Swift.
 
-For Rust core changes, install the pinned Rust toolchain and a host linker, then
-run `cargo test --locked -p desktop-applications`. [Rust toolchain](rust-toolchain.toml)
+For Rust changes, install the [pinned Rust toolchain](rust-toolchain.toml) and a
+host linker. Run `cargo fetch --locked` once, then `make check-source` for
+formatting, Clippy and workspace tests.
 
 The full macOS check combines Swift and Rust. Use mise 2026.10.15 or
 later. Review the [mise configuration](mise.toml), then install the pinned tools
@@ -188,7 +189,7 @@ mise exec -- cargo fetch --locked
 mise exec -- make check
 ```
 
-`make check` runs lint, Rust workspace tests, header validation, strict Swift
+`make check` runs the Rust source checks, binding validation, strict Swift
 tests and a standalone SwiftPM consumer. Mise selects
 the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
@@ -199,11 +200,12 @@ fixture and executes a C client against the verified DLL.
 
 ### Focused checks and consumers
 
-| Command from the repository root  | Evidence                                                   |
-| --------------------------------- | ---------------------------------------------------------- |
-| `mise exec -- make lint`          | Owned-source formatting and semantic lint                  |
-| `mise exec -- make test-rust`     | Rust workspace tests, including the Windows fixture        |
-| `mise exec -- make test-consumer` | Strict build and execution of the external SwiftPM fixture |
+| Command from the repository root   | Evidence                                                   |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `make check-source`                | Rust formatting, Clippy and workspace tests                |
+| `mise exec -- make check-bindings` | Shared lint and generated C header validation              |
+| `mise exec -- make lint`           | Owned-source formatting and semantic lint                  |
+| `mise exec -- make test-consumer`  | Strict build and execution of the external SwiftPM fixture |
 
 Use `mise exec -- make format` to format owned source. The quality
 commands skip native artifacts and the original notices under `ThirdParty/`.
