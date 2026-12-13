@@ -61,9 +61,9 @@ final class ApplicationManagerRegisteredOpeningTests: XCTestCase {
           requests.append(url)
           completion(true)
         },
-        fileExists: { url in
+        pathIsDirectory: { url in
           validated.append(url)
-          return FileManager.default.fileExists(atPath: url.path)
+          return ApplicationBundleResolver.pathIsDirectory(url)
         }))
 
     let result = try await manager.openRegisteredApplication(

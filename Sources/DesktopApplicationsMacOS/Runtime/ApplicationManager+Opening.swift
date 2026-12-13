@@ -4,6 +4,57 @@ import Foundation
 
 extension ApplicationManager {
 
+  /// Launches an explicit path, a registered bundle identifier, or an installed name.
+  /// An input containing a slash or starting with a tilde selects a path. Otherwise
+  /// a dotted input tries the registry first and other inputs try the name first.
+  /// Cancellation ends the wait without withdrawing a dispatched OS request.
+  public func launchApplication(
+    _ target: String, searchDirectories: [String] = defaultSearchDirectories
+  ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationTargetLaunchError> {
+    if Task.isCancelled { throw CancellationError() }
+
+    let isExplicitPath = target.hasPrefix("~") || target.contains("/")
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    configuration.allowsRunningApplicationSubstitution = !isExplicitPath
+    if isExplicitPath {
+      guard !target.utf8.contains(0) else { return .failed(.invalidPath) }
+      let url = URL(fileURLWithPath: (target as NSString).expandingTildeInPath, isDirectory: true)
+      let isDirectory = dependencies.pathIsDirectory(url)
+      if Task.isCancelled { throw CancellationError() }
+      guard let isDirectory else { return .failed(.pathNotFound) }
+      guard isDirectory, ApplicationBundleResolver.hasApplicationExtension(url) else {
+        return .failed(.invalidPath)
+      }
+      return try await launchResolvedBundle(
+        at: url, configuration: configuration,
+        failure: ApplicationTargetLaunchError.pathOpenFailed)
+    }
+
+    let preferBundleIdentifier = target.contains(".")
+    for useBundleIdentifier in [preferBundleIdentifier, !preferBundleIdentifier] {
+      if useBundleIdentifier {
+        let result = try await openRegisteredApplication(
+          bundleIdentifier: target, configuration: configuration)
+        if Task.isCancelled { throw CancellationError() }
+        switch result {
+        case .requestAccepted: return .requestAccepted
+        case .failed(.installedApplicationNotFound), .failed(.invalidBundleIdentifier): break
+        case .failed(let error): return .failed(.registeredOpenFailed(error))
+        }
+      } else {
+        let url = installedApplicationURL(named: target, searchDirectories: searchDirectories)
+        if Task.isCancelled { throw CancellationError() }
+        if let url {
+          return try await launchResolvedBundle(
+            at: url, configuration: configuration,
+            failure: ApplicationTargetLaunchError.namedOpenFailed)
+        }
+      }
+    }
+    return .failed(.unresolved)
+  }
+
   /// Validates and opens an installed application matching the bundle identifier.
   /// Rejects a standard macOS bundle whose readable identifier differs from the request.
   public func openApplication(bundleIdentifier: String) -> ApplicationRequestResult<
@@ -93,14 +144,20 @@ extension ApplicationManager {
   private func validatedExecutableURL(
     for url: URL, expectedBundleIdentifier: String? = nil
   ) -> Result<URL, ApplicationLaunchError> {
-    guard url.isFileURL else { return .failure(.invalidApplicationBundleURL) }
-    guard url.pathExtension.lowercased() == "app" else {
+    guard url.isFileURL, ApplicationBundleResolver.hasApplicationExtension(url) else {
       return .failure(.invalidApplicationBundleURL)
     }
-    guard dependencies.fileExists(url) else {
+    guard let isDirectory = dependencies.pathIsDirectory(url) else {
       return .failure(.applicationBundleNotFound)
     }
-    guard dependencies.directoryExists(url) else { return .failure(.invalidApplicationBundleURL) }
+    guard isDirectory else { return .failure(.invalidApplicationBundleURL) }
+    return validatedExecutableURL(
+      inBundleAt: url, expectedBundleIdentifier: expectedBundleIdentifier)
+  }
+
+  private func validatedExecutableURL(
+    inBundleAt url: URL, expectedBundleIdentifier: String? = nil
+  ) -> Result<URL, ApplicationLaunchError> {
     if let expectedBundleIdentifier {
       // Check the bounded, uncached metadata before asking Foundation to open the bundle.
       let identifier =
@@ -119,6 +176,21 @@ extension ApplicationManager {
       return .failure(.invalidApplicationBundleURL)
     }
     return .success(executableURL)
+  }
+
+  private func launchResolvedBundle(
+    at url: URL,
+    configuration: NSWorkspace.OpenConfiguration,
+    failure: (ApplicationLaunchError) -> ApplicationTargetLaunchError
+  ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationTargetLaunchError> {
+    let result = try await requestOpening(
+      validatedExecutableURL(inBundleAt: url).map { _ in url },
+      configuration: configuration)
+    if Task.isCancelled { throw CancellationError() }
+    switch result {
+    case .requestAccepted: return .requestAccepted
+    case .failed(let error): return .failed(failure(error))
+    }
   }
 
   private func validatedInstalledApplicationURL(

@@ -7,15 +7,18 @@ struct ApplicationBundleResolver: Sendable {
     self.searchDirectories = searchDirectories
   }
 
-  func urlForApplication(named name: String) -> URL? {
+  func urlForApplication(
+    named name: String, pathIsDirectory: (URL) -> Bool? = Self.pathIsDirectory
+  ) -> URL? {
     guard isPlainApplicationName(name) else { return nil }
 
     let fileName = applicationBundleFileName(for: name)
     // Foundation's native URL conversion can discard a trailing NUL.
     for directory in searchDirectories where !directory.utf8.contains(0) {
       let expanded = (directory as NSString).expandingTildeInPath
-      let url = URL(fileURLWithPath: expanded).appendingPathComponent(fileName)
-      if isApplicationBundle(at: url) {
+      let url = URL(fileURLWithPath: expanded, isDirectory: true)
+        .appendingPathComponent(fileName, isDirectory: true)
+      if pathIsDirectory(url) == true {
         return url
       }
     }
@@ -27,17 +30,22 @@ struct ApplicationBundleResolver: Sendable {
   }
 
   private func applicationBundleFileName(for name: String) -> String {
-    let url = URL(fileURLWithPath: name)
-    guard url.pathExtension.lowercased() != "app" else {
+    let url = URL(fileURLWithPath: name, isDirectory: false)
+    guard !Self.hasApplicationExtension(url) else {
       return name
     }
     return "\(name).app"
   }
 
-  private func isApplicationBundle(at url: URL) -> Bool {
+  static func hasApplicationExtension(_ url: URL) -> Bool {
+    url.pathExtension.lowercased() == "app"
+  }
+
+  static func pathIsDirectory(_ url: URL) -> Bool? {
     var isDirectory: ObjCBool = false
-    return url.pathExtension.lowercased() == "app"
-      && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-      && isDirectory.boolValue
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+      return nil
+    }
+    return isDirectory.boolValue
   }
 }

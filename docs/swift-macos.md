@@ -42,6 +42,17 @@ skipped. If no registration exists the request returns
 first validation failure. A request dispatched to AppKit ends the search even
 if AppKit rejects it.
 
+Use `launchApplication(_:searchDirectories:)` for a user-selected path, name,
+or bundle identifier. An input beginning with `~` or containing `/` selects a
+path, with separate failures for a missing path, an existing item that is not
+an `.app` directory, and a bundle that fails validation or opening. Other
+inputs try the registered identifier first when they contain a period, and
+search for an installed name first otherwise. Only an unresolved lookup
+allows the other lookup. A stale registration, invalid resolved bundle, or
+rejected request ends the search. The configuration activates the app and
+permits substitution of a running application only for name or registry
+lookup. Cancellation observed before returning the result ends the wait.
+
 Lifecycle streams register notification observers synchronously before returning.
 Call `events()` for all lifecycle notifications or pass a set, such as
 `events(lifecycles: [.launched])`, to observe specific kinds. An empty set ends

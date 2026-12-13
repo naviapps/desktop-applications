@@ -33,7 +33,8 @@ struct ApplicationManagerDependencies {
       _ completion: @escaping @Sendable (Bool) -> Void
     ) -> Void = { _, _, _, completion in completion(false) }
   private(set) var fileExists: @MainActor @Sendable (URL) -> Bool = Self.defaultFileExists
-  private(set) var directoryExists: @MainActor @Sendable (URL) -> Bool = Self.defaultDirectoryExists
+  private(set) var pathIsDirectory: @MainActor @Sendable (URL) -> Bool? =
+    ApplicationBundleResolver.pathIsDirectory
   private(set) var executableFileExists: @MainActor @Sendable (URL) -> Bool = Self
     .defaultExecutableFileExists
   private(set) var applicationBundleInfo: @MainActor @Sendable (URL) -> ApplicationBundleInfo? =
@@ -79,14 +80,6 @@ struct ApplicationManagerDependencies {
 
   private static func defaultFileExists(_ url: URL) -> Bool {
     FileManager.default.fileExists(atPath: url.path)
-  }
-
-  private static func defaultDirectoryExists(_ url: URL) -> Bool {
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-      return false
-    }
-    return isDirectory.boolValue
   }
 
   private static func defaultExecutableFileExists(_ url: URL) -> Bool {

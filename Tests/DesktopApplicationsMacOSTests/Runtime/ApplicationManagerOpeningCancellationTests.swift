@@ -92,7 +92,7 @@ final class ApplicationManagerOpeningCancellationTests: XCTestCase {
           requests += 1
           completion(true)
         },
-        fileExists: { _ in
+        pathIsDirectory: { _ in
           withUnsafeCurrentTask { $0?.cancel() }
           return true
         }
@@ -122,9 +122,9 @@ final class ApplicationManagerOpeningCancellationTests: XCTestCase {
         requestConfiguredApplicationOpening: { _, _, _, _ in
           XCTFail("Cancelled validation must not dispatch")
         },
-        fileExists: { _ in
+        pathIsDirectory: { _ in
           withUnsafeCurrentTask { $0?.cancel() }
-          return false
+          return nil
         }
       )
     )
