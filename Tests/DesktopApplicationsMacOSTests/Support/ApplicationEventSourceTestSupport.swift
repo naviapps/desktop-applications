@@ -10,7 +10,7 @@ final class TestApplicationEventSource: ApplicationEventSource {
   private struct EventSubscription {
     let id: Int
     let lifecycles: Set<ApplicationEvent.Lifecycle>
-    let publish: (ApplicationEvent) -> Void
+    let continuation: AsyncStream<ApplicationEvent>.Continuation
   }
 
   private var eventSubscriptions: [EventSubscription] = []
@@ -22,24 +22,19 @@ final class TestApplicationEventSource: ApplicationEventSource {
     self.replaysPastEvents = replaysPastEvents
   }
 
-  func eventStream<Value: Sendable>(
-    lifecycles: Set<ApplicationEvent.Lifecycle>,
-    project: @escaping @Sendable (ApplicationSnapshot, ApplicationEvent.Lifecycle) -> Value
-  ) -> AsyncStream<Value> {
+  func eventStream(lifecycles: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent> {
     AsyncStream { continuation in
       guard !lifecycles.isEmpty else {
         continuation.finish()
         return
       }
       for event in replayedEvents where lifecycles.contains(event.lifecycle) {
-        continuation.yield(project(event.application, event.lifecycle))
+        continuation.yield(event)
       }
       nextEventSubscriptionID += 1
       let id = nextEventSubscriptionID
       eventSubscriptions.append(
-        EventSubscription(id: id, lifecycles: lifecycles) { event in
-          continuation.yield(project(event.application, event.lifecycle))
-        }
+        EventSubscription(id: id, lifecycles: lifecycles, continuation: continuation)
       )
       continuation.onTermination = { [weak self] _ in
         Task { @MainActor in
@@ -49,12 +44,11 @@ final class TestApplicationEventSource: ApplicationEventSource {
     }
   }
 
-  func emit(_ lifecycle: ApplicationEvent.Lifecycle, snapshot: ApplicationSnapshot?) {
-    guard let snapshot else { return }
+  func emit(_ lifecycle: ApplicationEvent.Lifecycle, snapshot: ApplicationSnapshot) {
     let event = ApplicationEvent(lifecycle: lifecycle, application: snapshot)
     if replaysPastEvents { replayedEvents.append(event) }
     for subscription in eventSubscriptions where subscription.lifecycles.contains(event.lifecycle) {
-      subscription.publish(event)
+      subscription.continuation.yield(event)
     }
   }
 
@@ -159,79 +153,5 @@ extension ApplicationEvent.Lifecycle {
 
   var otherLifecycle: Self {
     self == .launched ? .activated : .launched
-  }
-
-  @MainActor
-  func applicationSnapshots(from runtime: ApplicationManager) -> AsyncStream<
-    ApplicationSnapshot
-  > {
-    switch self {
-    case .launched:
-      runtime.launchEvents()
-    case .terminated:
-      runtime.terminationEvents()
-    case .activated:
-      runtime.activationEvents()
-    case .deactivated:
-      runtime.deactivationEvents()
-    }
-  }
-
-  @MainActor
-  func waitForSnapshot(
-    from runtime: ApplicationManager,
-    bundleIdentifier: String,
-    timeout: Duration
-  ) async -> ApplicationSnapshot? {
-    await waitForSnapshotTask(
-      from: runtime,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    ).value
-  }
-
-  @MainActor
-  func waitForSnapshotTask(
-    from runtime: ApplicationManager,
-    bundleIdentifier: String,
-    timeout: Duration
-  ) -> Task<ApplicationSnapshot?, Never> {
-    Task {
-      await self.waitForSnapshotValue(
-        from: runtime,
-        bundleIdentifier: bundleIdentifier,
-        timeout: timeout
-      )
-    }
-  }
-
-  @MainActor
-  private func waitForSnapshotValue(
-    from runtime: ApplicationManager,
-    bundleIdentifier: String,
-    timeout: Duration
-  ) async -> ApplicationSnapshot? {
-    switch self {
-    case .launched:
-      await runtime.waitForApplicationLaunch(
-        bundleIdentifier: bundleIdentifier,
-        timeout: timeout
-      )
-    case .terminated:
-      await runtime.waitForApplicationTermination(
-        bundleIdentifier: bundleIdentifier,
-        timeout: timeout
-      )
-    case .activated:
-      await runtime.waitForApplicationActivation(
-        bundleIdentifier: bundleIdentifier,
-        timeout: timeout
-      )
-    case .deactivated:
-      await runtime.waitForApplicationDeactivation(
-        bundleIdentifier: bundleIdentifier,
-        timeout: timeout
-      )
-    }
   }
 }

@@ -8,21 +8,6 @@ import XCTest
 final class ApplicationEventWaitTests: XCTestCase {
   // Tests that emit before the asynchronous waiter subscribes explicitly opt in to buffered input.
   // Live notification timing is covered separately by ApplicationEventsTests.
-  func testApplicationManagerLifecycleCasesReturnNilOnTimeout() async {
-    let eventSource = TestApplicationEventSource()
-    let runtime = applicationRuntime(eventSource: eventSource)
-
-    for wait in ApplicationEvent.Lifecycle.allCases {
-      let result = await wait.waitForSnapshot(
-        from: runtime,
-        bundleIdentifier: Self.missingBundleIdentifier,
-        timeout: Self.shortTimeout
-      )
-
-      XCTAssertNil(result, wait.rawValue)
-    }
-  }
-
   func testWaitForApplicationEventReturnsNilOnTimeout() async {
     let eventSource = TestApplicationEventSource()
     let runtime = applicationRuntime(eventSource: eventSource)
@@ -115,47 +100,10 @@ final class ApplicationEventWaitTests: XCTestCase {
     source.emit(.terminated, snapshot: padded)
     source.emit(.terminated, snapshot: application)
 
-    let result = await applicationRuntime(eventSource: source).waitForApplicationTermination(
-      bundleIdentifier: " com.example.café ", timeout: Self.longTimeout)
+    let result = await applicationRuntime(eventSource: source).waitForApplicationEvent(
+      .terminated, bundleIdentifier: " com.example.café ", timeout: Self.longTimeout)
 
-    XCTAssertEqual(result, application)
-  }
-
-  func testWaitForApplicationEventIgnoresEventsWithoutApplicationSnapshot()
-    async throws
-  {
-    let eventSource = TestApplicationEventSource(replaysPastEvents: true)
-    let application = applicationRuntimeEventSnapshot()
-    let bundleIdentifier = application.bundleIdentifier!
-    let runtime = applicationRuntime(eventSource: eventSource)
-    let task = applicationRuntimeEventWaitTask(
-      runtime: runtime,
-      lifecycle: .activated,
-      bundleIdentifier: bundleIdentifier,
-      timeout: Self.longTimeout
-    )
-
-    eventSource.emit(.activated, snapshot: nil)
-    eventSource.emit(.activated, snapshot: application)
-
-    let result = await task.value
-    XCTAssertEqual(result?.lifecycle, .activated)
-    XCTAssertEqual(result?.application.bundleIdentifier, bundleIdentifier)
-  }
-
-  func testApplicationManagerLifecycleCasesReturnNilForBlankBundleIdentifier() async {
-    let eventSource = TestApplicationEventSource()
-    let runtime = applicationRuntime(eventSource: eventSource)
-
-    for wait in ApplicationEvent.Lifecycle.allCases {
-      let result = await wait.waitForSnapshot(
-        from: runtime,
-        bundleIdentifier: "   ",
-        timeout: Self.longTimeout
-      )
-
-      XCTAssertNil(result, wait.rawValue)
-    }
+    XCTAssertEqual(result, ApplicationEvent(lifecycle: .terminated, application: application))
   }
 
   func testWaitForApplicationEventReturnsNilForBlankBundleIdentifier() async {
@@ -170,25 +118,22 @@ final class ApplicationEventWaitTests: XCTestCase {
     XCTAssertNil(result)
   }
 
-  func testApplicationManagerLifecycleCasesReturnMatchingApplication() async {
+  func testWaitForApplicationEventMatchesAllLifecycleKinds() async {
     let application = applicationRuntimeEventSnapshot()
-    let unrelated = applicationRuntimeEventSnapshot(processIdentifier: 456)
     let bundleIdentifier = application.bundleIdentifier!
 
     for lifecycle in ApplicationEvent.Lifecycle.allCases {
       let eventSource = TestApplicationEventSource(replaysPastEvents: true)
       let runtime = applicationRuntime(eventSource: eventSource)
-      let task = lifecycle.waitForSnapshotTask(
-        from: runtime,
-        bundleIdentifier: " \(bundleIdentifier)\n",
-        timeout: Self.longTimeout
-      )
-
-      eventSource.emit(lifecycle.otherLifecycle, snapshot: unrelated)
+      eventSource.emit(lifecycle.otherLifecycle, snapshot: application)
       eventSource.emit(lifecycle, snapshot: application)
 
-      let result = await task.value
-      XCTAssertEqual(result, application, lifecycle.rawValue)
+      let result = await runtime.waitForApplicationEvent(
+        lifecycle,
+        bundleIdentifier: bundleIdentifier,
+        timeout: Self.longTimeout
+      )
+      XCTAssertEqual(result, ApplicationEvent(lifecycle: lifecycle, application: application))
     }
   }
 

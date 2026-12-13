@@ -2,85 +2,14 @@ import DesktopApplications
 import Foundation
 
 extension ApplicationManager {
-  /// Returns an async stream of all application lifecycle events.
-  public func events() -> AsyncStream<ApplicationEvent> {
-    events(lifecycles: Set(ApplicationEvent.Lifecycle.allCases))
-  }
-
   /// Subscribes synchronously to the requested application lifecycle events.
   ///
-  /// Only the specified notifications are observed. Events received after
-  /// subscription buffer until consumed; an empty set returns a finished stream.
-  public func events(lifecycles: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent> {
-    eventSource.eventStream(lifecycles: lifecycles)
-  }
-
-  /// Returns an async stream of application launch events.
-  public func launchEvents() -> AsyncStream<ApplicationSnapshot> {
-    applicationSnapshots(lifecycle: .launched)
-  }
-
-  /// Returns an async stream of application termination events.
-  public func terminationEvents() -> AsyncStream<ApplicationSnapshot> {
-    applicationSnapshots(lifecycle: .terminated)
-  }
-
-  /// Returns an async stream of application activation events.
-  public func activationEvents() -> AsyncStream<ApplicationSnapshot> {
-    applicationSnapshots(lifecycle: .activated)
-  }
-
-  /// Returns an async stream of application deactivation events.
-  public func deactivationEvents() -> AsyncStream<ApplicationSnapshot> {
-    applicationSnapshots(lifecycle: .deactivated)
-  }
-
-  /// Waits for an application launch event matching the bundle identifier.
-  public func waitForApplicationLaunch(
-    bundleIdentifier: String,
-    timeout: Duration? = nil
-  ) async -> ApplicationSnapshot? {
-    await waitForApplicationSnapshotEvent(
-      .launched,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    )
-  }
-
-  /// Waits for an application termination event matching the bundle identifier.
-  public func waitForApplicationTermination(
-    bundleIdentifier: String,
-    timeout: Duration? = nil
-  ) async -> ApplicationSnapshot? {
-    await waitForApplicationSnapshotEvent(
-      .terminated,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    )
-  }
-
-  /// Waits for an application activation event matching the bundle identifier.
-  public func waitForApplicationActivation(
-    bundleIdentifier: String,
-    timeout: Duration? = nil
-  ) async -> ApplicationSnapshot? {
-    await waitForApplicationSnapshotEvent(
-      .activated,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    )
-  }
-
-  /// Waits for an application deactivation event matching the bundle identifier.
-  public func waitForApplicationDeactivation(
-    bundleIdentifier: String,
-    timeout: Duration? = nil
-  ) async -> ApplicationSnapshot? {
-    await waitForApplicationSnapshotEvent(
-      .deactivated,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    )
+  /// The default observes every lifecycle. Events received after subscription
+  /// buffer until consumed; an empty set returns a finished stream.
+  public func events(
+    lifecycles: Set<ApplicationEvent.Lifecycle> = Set(ApplicationEvent.Lifecycle.allCases)
+  ) -> AsyncStream<ApplicationEvent> {
+    dependencies.eventSource(workspace).eventStream(lifecycles: lifecycles)
   }
 
   /// Waits for an application lifecycle event matching the lifecycle and bundle identifier.
@@ -102,32 +31,8 @@ extension ApplicationManager {
       deadline: deadline
     )
   }
-}
 
-extension ApplicationManager {
-  fileprivate func waitForApplicationSnapshotEvent(
-    _ lifecycle: ApplicationEvent.Lifecycle,
-    bundleIdentifier: String,
-    timeout: Duration?
-  ) async -> ApplicationSnapshot? {
-    await waitForApplicationEvent(
-      lifecycle,
-      bundleIdentifier: bundleIdentifier,
-      timeout: timeout
-    )?.application
-  }
-
-  fileprivate var eventSource: any ApplicationEventSource {
-    dependencies.eventSource(workspace)
-  }
-
-  fileprivate func applicationSnapshots(
-    lifecycle: ApplicationEvent.Lifecycle
-  ) -> AsyncStream<ApplicationSnapshot> {
-    eventSource.eventStream(lifecycles: [lifecycle]) { snapshot, _ in snapshot }
-  }
-
-  fileprivate func waitForMatchingApplicationEvent(
+  private func waitForMatchingApplicationEvent(
     lifecycle: ApplicationEvent.Lifecycle,
     bundleIdentifier: String,
     deadline: ApplicationEventDeadline?

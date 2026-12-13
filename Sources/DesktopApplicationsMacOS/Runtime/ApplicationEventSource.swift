@@ -4,25 +4,11 @@ import Foundation
 
 @MainActor
 protocol ApplicationEventSource {
-  func eventStream<Value: Sendable>(
-    lifecycles: Set<ApplicationEvent.Lifecycle>,
-    project: @escaping @Sendable (ApplicationSnapshot, ApplicationEvent.Lifecycle) -> Value
-  ) -> AsyncStream<Value>
-}
-
-extension ApplicationEventSource {
-  func eventStream(lifecycles: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent> {
-    eventStream(lifecycles: lifecycles) { snapshot, lifecycle in
-      ApplicationEvent(lifecycle: lifecycle, application: snapshot)
-    }
-  }
+  func eventStream(lifecycles: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent>
 }
 
 struct InertApplicationEventSource: ApplicationEventSource {
-  func eventStream<Value: Sendable>(
-    lifecycles _: Set<ApplicationEvent.Lifecycle>,
-    project _: @escaping @Sendable (ApplicationSnapshot, ApplicationEvent.Lifecycle) -> Value
-  ) -> AsyncStream<Value> {
+  func eventStream(lifecycles _: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent> {
     AsyncStream { continuation in
       continuation.finish()
     }
@@ -40,10 +26,7 @@ struct WorkspaceApplicationEventSource: ApplicationEventSource {
     self.notificationCenter = notificationCenter
   }
 
-  func eventStream<Value: Sendable>(
-    lifecycles: Set<ApplicationEvent.Lifecycle>,
-    project: @escaping @Sendable (ApplicationSnapshot, ApplicationEvent.Lifecycle) -> Value
-  ) -> AsyncStream<Value> {
+  func eventStream(lifecycles: Set<ApplicationEvent.Lifecycle>) -> AsyncStream<ApplicationEvent> {
     AsyncStream { continuation in
       guard !lifecycles.isEmpty else {
         continuation.finish()
@@ -59,7 +42,7 @@ struct WorkspaceApplicationEventSource: ApplicationEventSource {
           guard let snapshot = Self.applicationSnapshot(from: notification) else {
             return
           }
-          continuation.yield(project(snapshot, lifecycle))
+          continuation.yield(ApplicationEvent(lifecycle: lifecycle, application: snapshot))
         }
         tokens.append(token)
       }

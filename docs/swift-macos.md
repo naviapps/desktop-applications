@@ -25,13 +25,12 @@ returns `invalidApplicationBundleURL` for a missing or different identifier.
 The identifier check and the OS launch request are separate operations.
 
 Lifecycle streams register notification observers synchronously before returning.
-Use `events()` for all lifecycle notifications or `events(lifecycles:)` to
-observe just the requested kinds in one stream. An empty set ends immediately
-without registering observers. The single-kind streams (`launchEvents()`,
-`terminationEvents()`, `activationEvents()` and `deactivationEvents()`) yield
-application snapshots. Notifications received after subscription buffer until
-consumed; notifications from before subscription are not replayed. Cancel the
-consuming task to end observation and remove the stream's observers.
+Call `events()` for all lifecycle notifications or pass a set, such as
+`events(lifecycles: [.launched])`, to observe specific kinds. An empty set ends
+immediately without registering observers. Each event carries its lifecycle and
+the recorded snapshot in `event.application`. Notifications received after
+subscription buffer until consumed. Cancel the consuming task to remove the
+observers.
 
 Use `runningApplicationChanges()` to refresh a list of running applications. It
 subscribes immediately to workspace membership and activation-policy changes,
@@ -65,14 +64,14 @@ func openSelectedApplication(_ applicationURL: URL) async throws(CancellationErr
 ```
 
 Subscribe before requesting an effect when that effect's notification matters.
-The `waitForApplication…` methods wait for a future matching notification; they
-do not return a previously recorded event or query the current running state.
-They return nil for cancellation, an invalid blank identifier, or an elapsed
+`waitForApplicationEvent(_:bundleIdentifier:timeout:)` waits for a future
+notification matching the requested lifecycle and bundle identifier. It returns
+nil for cancellation, an invalid blank identifier, or an elapsed
 optional timeout. The timeout starts before observer setup. A zero or negative
 timeout and a previously cancelled task skip the subscription. The host chooses
 its timeout and owns the observing task. Bundle identifiers retain Swift's
-canonical Unicode equality after trimming the requested identifier. The stream
-and wait return the snapshot exactly as it was recorded.
+canonical Unicode equality after trimming the requested identifier. Each matching
+event contains the snapshot exactly as it was recorded.
 
 ## Native applications
 
