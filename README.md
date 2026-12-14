@@ -164,9 +164,6 @@ import library from the same [accepted x64 build](#native-acceptance). The
 [standalone C client](fixtures/consumers/c/main.c) shows buffer, query and
 lifecycle sampler ownership.
 
-The [historical .NET guide](https://github.com/naviapps/desktop-applications/blob/3754ec49a8e0fc27c9eb82c819de40497453ddc0/bindings/dotnet/README.md)
-covers the previous NuGet package and its Windows Shell icon and metadata APIs.
-
 ## Development and validation
 
 Run checks from the SDK root. For Swift, select full Xcode with Swift 6.3 or
