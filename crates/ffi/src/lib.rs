@@ -1,5 +1,8 @@
 //! Owned JSON results keep foreign ownership and failure handling explicit.
-use desktop_applications::{ApplicationIdentifier, ApplicationSnapshot};
+use desktop_applications::{
+    ApplicationIdentifier, ApplicationLaunchPlan, ApplicationSnapshot, RegistrationFailure,
+    RegistrationFallback, plan_application_launch, select_display_name,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::panic::catch_unwind;
 mod resource_cache;
@@ -12,7 +15,7 @@ pub struct Buffer(Vec<u8>);
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 6u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 7u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -25,6 +28,37 @@ struct Target {
     expected: ApplicationSnapshot,
     actual: ApplicationSnapshot,
 }
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum BundleQuery {
+    Launch { target: String },
+    RegistrationFailure { error: RegistrationFailure },
+    DisplayName { candidates: Vec<Option<String>> },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum BundleReply {
+    Launch(ApplicationLaunchPlan),
+    RegistrationFallback(RegistrationFallback),
+    DisplayName(Option<String>),
+}
+
+impl BundleQuery {
+    fn reply(self) -> BundleReply {
+        match self {
+            Self::Launch { target } => BundleReply::Launch(plan_application_launch(&target)),
+            Self::RegistrationFailure { error } => {
+                BundleReply::RegistrationFallback(error.fallback())
+            }
+            Self::DisplayName { candidates } => {
+                BundleReply::DisplayName(select_display_name(candidates))
+            }
+        }
+    }
+}
+
 fn query(operation: u32, input: &[u8]) -> Buffer {
     match operation {
         1 => process_request(input, |id: ApplicationIdentifier| {
@@ -33,6 +67,7 @@ fn query(operation: u32, input: &[u8]) -> Buffer {
         2 => process_request(input, |target: Target| {
             Ok(desktop_applications::validate_target(&target.expected, &target.actual).err())
         }),
+        5 => process_request(input, |query: BundleQuery| Ok(query.reply())),
         _ => response::<()>(Err("Unknown operation".into())),
     }
 }
@@ -62,7 +97,8 @@ fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
     Buffer(serde_json::to_vec(&value).expect("serializable response"))
 }
 
-/// Operations: identifier normalization (1) and recorded-target validation (2).
+/// Operations: identifier normalization (1), recorded-target validation (2),
+/// and bundle launch and display name queries (5).
 ///
 /// Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 /// or `error`. Null indicates null/oversized input or a caught panic.

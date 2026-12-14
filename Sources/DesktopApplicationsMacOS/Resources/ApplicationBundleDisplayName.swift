@@ -1,13 +1,14 @@
 import Darwin
+import DesktopApplications
 import Foundation
 
 /// Reads the explicitly supplied bundle, without resolving another installed or running copy.
 public enum ApplicationBundleDisplayName {
   public static func displayName(for bundle: Bundle, applicationURL: URL) -> String {
-    resolve(applicationURL: applicationURL) { key in
-      usableName(bundle.object(forInfoDictionaryKey: key) as? String)
-        ?? usableName(bundle.infoDictionary?[key] as? String)
-    }
+    resolve(
+      applicationURL: applicationURL,
+      localized: { bundle.object(forInfoDictionaryKey: $0) as? String },
+      unlocalized: { bundle.infoDictionary?[$0] as? String })
   }
 
   static func freshDisplayName(
@@ -15,23 +16,19 @@ public enum ApplicationBundleDisplayName {
   ) -> String {
     let localized = ApplicationBundleMetadata.dictionary(
       bundle.url(forResource: "InfoPlist", withExtension: "strings"))
-    return resolve(applicationURL: applicationURL) { key in
-      usableName(localized[key] as? String) ?? usableName(info[key] as? String)
-    }
+    return resolve(
+      applicationURL: applicationURL, localized: { localized[$0] as? String },
+      unlocalized: { info[$0] as? String })
   }
 
-  static func usableName(_ name: String?) -> String? {
-    guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      return nil
+  private static func resolve(
+    applicationURL: URL, localized: (String) -> String?, unlocalized: (String) -> String?
+  ) -> String {
+    let candidates = ["CFBundleDisplayName", "CFBundleName"].flatMap { key in
+      [localized(key), unlocalized(key)]
     }
-    return name
-  }
-
-  private static func resolve(applicationURL: URL, value: (String) -> String?) -> String {
-    for key in ["CFBundleDisplayName", "CFBundleName"] {
-      if let name = value(key) { return name }
-    }
-    return applicationURL.deletingPathExtension().lastPathComponent
+    return ApplicationBundlePolicy.displayName(from: candidates)
+      ?? applicationURL.deletingPathExtension().lastPathComponent
   }
 }
 

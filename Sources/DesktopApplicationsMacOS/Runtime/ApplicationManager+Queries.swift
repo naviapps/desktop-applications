@@ -61,11 +61,8 @@ extension ApplicationManager {
       .compactMap(Self.snapshot)
   }
 
-  func runningDisplayName(matchingBundleIdentifier bundleIdentifier: String) -> String? {
-    for application in runningApplications(matchingBundleIdentifier: bundleIdentifier) {
-      if let name = ApplicationBundleDisplayName.usableName(application.displayName) { return name }
-    }
-    return nil
+  func runningDisplayNames(matchingBundleIdentifier bundleIdentifier: String) -> [String?] {
+    runningApplications(matchingBundleIdentifier: bundleIdentifier).map(\.displayName)
   }
 
   /// Returns the current frontmost application, if one is available.

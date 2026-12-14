@@ -44,7 +44,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       at: url, identifier: identifier, localizedDisplayName: "Selected Localized Copy")
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: { _ in "Running Copy" }, installedApplicationURL: { _ in url },
+        runningDisplayNames: { _ in ["Running Copy"] }, installedApplicationURL: { _ in url },
         displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
         identity: { _, _, _ in nil }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Running Copy")

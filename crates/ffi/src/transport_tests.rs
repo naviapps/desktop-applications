@@ -130,6 +130,59 @@ fn application_queries_keep_wire_validation_and_nullable_success() {
     assert_eq!(query_value(2, validated.as_bytes()), json!({"value": null}));
 }
 
+#[test]
+fn bundle_query_preserves_typed_planning_results() {
+    assert_eq!(
+        query_value(5, br#"{"kind":"launch","target":"com.example.Editor"}"#),
+        json!({"value": {
+            "kind": "search",
+            "order": ["registered", "named"],
+            "bundleFileName": "com.example.Editor.app",
+        }})
+    );
+    assert_eq!(
+        query_value(5, br#"{"kind":"launch","target":"~/Editor.app"}"#),
+        json!({"value": {"kind": "explicitPath", "order": [], "bundleFileName": null}})
+    );
+    assert_eq!(
+        query_value(5, br#"{"kind":"launch","target":"~/Editor.app\u0000"}"#),
+        json!({"value": {"kind": "invalidPath", "order": [], "bundleFileName": null}})
+    );
+    assert_eq!(
+        query_value(
+            5,
+            br#"{"kind":"registrationFailure","error":"invalidApplicationBundleURL"}"#
+        ),
+        json!({"value": {"tryAnotherRegistration": true, "tryInstalledName": false}})
+    );
+    assert_eq!(
+        query_value(
+            5,
+            br#"{"kind":"registrationFailure","error":"installedApplicationNotFound"}"#
+        ),
+        json!({"value": {"tryAnotherRegistration": false, "tryInstalledName": true}})
+    );
+    assert_eq!(
+        query_value(
+            5,
+            br#"{"kind":"displayName","candidates":[null,"\u200b"," Editor "]}"#
+        ),
+        json!({"value": " Editor "})
+    );
+    assert_eq!(
+        query_value(5, br#"{"kind":"displayName","candidates":[null,"","\t"]}"#),
+        json!({"value": null})
+    );
+    for input in [
+        br#"{"kind":"launch","target":"A","extra":0}"#.as_slice(),
+        br#"{"kind":"launch","target":"A","target":"B"}"#,
+        br#"{"kind":"registrationFailure","error":"unknown"}"#,
+        br#"{"kind":"displayName","candidates":[1]}"#,
+    ] {
+        assert!(query_value(5, input)["error"].is_string(), "{input:?}");
+    }
+}
+
 fn text(bytes: &[u8]) -> ResourceText {
     ResourceText {
         data: bytes.as_ptr(),

@@ -172,7 +172,7 @@ final class ApplicationManagerQueryTests: XCTestCase {
     XCTAssertTrue(runtime.runningApplications(bundleIdentifier: "   ").isEmpty)
   }
 
-  func testRuntimeReturnsFirstUsableNameForMatchingRunningApplications() {
+  func testRuntimeCollectsDisplayNamesFromMatchingLiveApplicationsInOrder() {
     let name = "  Localized 名  "
     let runtime = applicationRuntimeReturningRunningApplications([
       FakeRuntimeRunningApplication(processIdentifier: 0, displayName: "Invalid Process"),
@@ -188,16 +188,8 @@ final class ApplicationManagerQueryTests: XCTestCase {
     ])
 
     XCTAssertEqual(
-      runtime.runningDisplayName(matchingBundleIdentifier: Self.bundleIdentifier), name)
-  }
-
-  func testRuntimeReturnsNilWhenMatchingRunningApplicationsHaveNoName() {
-    let runtime = applicationRuntimeReturningRunningApplications([
-      FakeRuntimeRunningApplication(processIdentifier: 123, displayName: nil),
-      FakeRuntimeRunningApplication(processIdentifier: 456, displayName: " \n"),
-    ])
-
-    XCTAssertNil(runtime.runningDisplayName(matchingBundleIdentifier: Self.bundleIdentifier))
+      runtime.runningDisplayNames(matchingBundleIdentifier: Self.bundleIdentifier),
+      [nil, "", " \n", name, "Second Usable"])
   }
 
   func testRuntimeReturnsFrontmostApplicationSnapshot() throws {

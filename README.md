@@ -3,10 +3,11 @@
 Application identity, discovery and lifecycle SDK with Rust interfaces, a native
 Rust Windows adapter, and Swift and C interfaces on macOS.
 
-Rust owns identifier normalization, recorded process validation, lifecycle
-reconciliation and bounded resource-cache decisions. Native adapters own OS
-application resources and effects. Hosts own application selection, product
-policy, permission prompts, persistence and UI. Window control belongs to
+Rust owns identifier normalization, recorded process validation, bundle lookup
+and display name policy, lifecycle reconciliation and bounded resource-cache
+decisions. Native adapters own OS application resources and effects. Hosts own
+application selection, product policy, permission prompts, persistence and UI.
+Window control belongs to
 [WindowManagement](https://github.com/naviapps/window-management); URL, file,
 Shortcuts and action plans belong to
 [DesktopActions](https://github.com/naviapps/desktop-actions).
@@ -90,7 +91,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 6 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 7 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.

@@ -62,8 +62,8 @@ public final class ApplicationResources {
     guard let identifier = try? ApplicationIdentifier(kind: .bundle, value: bundleIdentifier) else {
       return nil
     }
-    let runningName = dependencies.runningDisplayName(identifier.value)
-    if let name = ApplicationBundleDisplayName.usableName(runningName) { return name }
+    let runningNames = dependencies.runningDisplayNames(identifier.value)
+    if let name = ApplicationBundlePolicy.displayName(from: runningNames) { return name }
     let resource = resource(for: identifier, variant: "displayName") { url, info in
       dependencies.displayName(url, info).map(Resource.displayName)
     }
@@ -136,7 +136,7 @@ public final class ApplicationResources {
 
 @MainActor
 struct ApplicationResourcesDependencies {
-  var runningDisplayName: (String) -> String?
+  var runningDisplayNames: (String) -> [String?]
   var installedApplicationURL: (String) -> URL?
   var displayName: (URL, [String: Any]) -> String?
   var icon: (URL) -> NSImage?
@@ -146,7 +146,7 @@ struct ApplicationResourcesDependencies {
   static func live(workspace: NSWorkspace) -> Self {
     let manager = ApplicationManager(workspace: workspace)
     return Self(
-      runningDisplayName: { manager.runningDisplayName(matchingBundleIdentifier: $0) },
+      runningDisplayNames: { manager.runningDisplayNames(matchingBundleIdentifier: $0) },
       installedApplicationURL: { manager.installedApplicationURL(matchingBundleIdentifier: $0) },
       displayName: { url, info in
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }

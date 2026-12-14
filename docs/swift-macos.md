@@ -50,6 +50,9 @@ allows the other lookup. A stale registration, invalid resolved bundle, or
 rejected request ends the search. The configuration activates the app and
 permits substitution of a running application only for name or registry
 lookup. Cancellation observed before returning the result ends the wait.
+Rust decides the lookup order and whether a registration failure permits
+another lookup. The adapter resolves each candidate with native APIs before
+asking AppKit to open it.
 
 Lifecycle streams register notification observers synchronously before returning.
 Call `events()` for all lifecycle notifications or pass a set, such as

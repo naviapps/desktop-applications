@@ -1,6 +1,8 @@
 //! Application identity and deterministic lifecycle reconciliation.
 //! OS handles, application selection policy and window control are adapter concerns.
+mod bundle;
 mod resources;
+pub use bundle::*;
 pub use resources::*;
 
 use serde::{Deserialize, Serialize};

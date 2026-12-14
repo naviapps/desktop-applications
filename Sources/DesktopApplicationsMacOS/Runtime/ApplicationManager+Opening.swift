@@ -12,13 +12,15 @@ extension ApplicationManager {
     _ target: String, searchDirectories: [String] = defaultSearchDirectories
   ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationTargetLaunchError> {
     if Task.isCancelled { throw CancellationError() }
+    guard let plan = ApplicationBundlePolicy.launchPlan(for: target) else {
+      return .failed(.unresolved)
+    }
+    guard plan.kind != .invalidPath else { return .failed(.invalidPath) }
 
-    let isExplicitPath = target.hasPrefix("~") || target.contains("/")
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
-    configuration.allowsRunningApplicationSubstitution = !isExplicitPath
-    if isExplicitPath {
-      guard !target.utf8.contains(0) else { return .failed(.invalidPath) }
+    configuration.allowsRunningApplicationSubstitution = plan.kind == .search
+    if plan.kind == .explicitPath {
       let url = URL(fileURLWithPath: (target as NSString).expandingTildeInPath, isDirectory: true)
       let isDirectory = dependencies.pathIsDirectory(url)
       if Task.isCancelled { throw CancellationError() }
@@ -31,19 +33,24 @@ extension ApplicationManager {
         failure: ApplicationTargetLaunchError.pathOpenFailed)
     }
 
-    let preferBundleIdentifier = target.contains(".")
-    for useBundleIdentifier in [preferBundleIdentifier, !preferBundleIdentifier] {
-      if useBundleIdentifier {
+    for lookup in plan.order {
+      switch lookup {
+      case .registered:
         let result = try await openRegisteredApplication(
           bundleIdentifier: target, configuration: configuration)
         if Task.isCancelled { throw CancellationError() }
         switch result {
         case .requestAccepted: return .requestAccepted
-        case .failed(.installedApplicationNotFound), .failed(.invalidBundleIdentifier): break
-        case .failed(let error): return .failed(.registeredOpenFailed(error))
+        case .failed(let error):
+          if !ApplicationBundlePolicy.registrationFailure(error).tryInstalledName {
+            return .failed(.registeredOpenFailed(error))
+          }
         }
-      } else {
-        let url = installedApplicationURL(named: target, searchDirectories: searchDirectories)
+      case .named:
+        guard let fileName = plan.bundleFileName else { continue }
+        let url = ApplicationBundleResolver(searchDirectories: searchDirectories)
+          .urlForApplication(
+            bundleFileName: fileName, pathIsDirectory: dependencies.pathIsDirectory)
         if Task.isCancelled { throw CancellationError() }
         if let url {
           return try await launchResolvedBundle(
@@ -75,15 +82,13 @@ extension ApplicationManager {
       guard tried.insert(url.standardized).inserted else { return nil }
       let result = try await openApplication(
         at: url, expectedBundleIdentifier: identifier, configuration: configuration)
-      switch result {
-      case .failed(let error)
-      where error == .applicationBundleNotFound
-        || error == .invalidApplicationBundleURL:
+      if case .failed(let error) = result,
+        ApplicationBundlePolicy.registrationFailure(error).tryAnotherRegistration
+      {
         if firstStale == nil { firstStale = error }
         return nil
-      default:
-        return result
       }
+      return result
     }
 
     if let preferred = installedApplicationURL(matchingBundleIdentifier: identifier),

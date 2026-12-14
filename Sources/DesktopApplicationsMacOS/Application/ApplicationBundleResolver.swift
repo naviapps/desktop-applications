@@ -1,3 +1,4 @@
+import DesktopApplications
 import Foundation
 
 struct ApplicationBundleResolver: Sendable {
@@ -10,31 +11,23 @@ struct ApplicationBundleResolver: Sendable {
   func urlForApplication(
     named name: String, pathIsDirectory: (URL) -> Bool? = Self.pathIsDirectory
   ) -> URL? {
-    guard isPlainApplicationName(name) else { return nil }
+    guard let fileName = ApplicationBundlePolicy.launchPlan(for: name)?.bundleFileName else {
+      return nil
+    }
+    return urlForApplication(bundleFileName: fileName, pathIsDirectory: pathIsDirectory)
+  }
 
-    let fileName = applicationBundleFileName(for: name)
+  func urlForApplication(bundleFileName: String, pathIsDirectory: (URL) -> Bool?) -> URL? {
     // Foundation's native URL conversion can discard a trailing NUL.
     for directory in searchDirectories where !directory.utf8.contains(0) {
       let expanded = (directory as NSString).expandingTildeInPath
       let url = URL(fileURLWithPath: expanded, isDirectory: true)
-        .appendingPathComponent(fileName, isDirectory: true)
+        .appendingPathComponent(bundleFileName, isDirectory: true)
       if pathIsDirectory(url) == true {
         return url
       }
     }
     return nil
-  }
-
-  private func isPlainApplicationName(_ name: String) -> Bool {
-    !name.isEmpty && !name.hasPrefix("~") && !name.contains("/") && !name.utf8.contains(0)
-  }
-
-  private func applicationBundleFileName(for name: String) -> String {
-    let url = URL(fileURLWithPath: name, isDirectory: false)
-    guard !Self.hasApplicationExtension(url) else {
-      return name
-    }
-    return "\(name).app"
   }
 
   static func hasApplicationExtension(_ url: URL) -> Bool {

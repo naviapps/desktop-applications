@@ -12,7 +12,7 @@ final class ApplicationResourcesTests: XCTestCase {
     var loads = 0
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: { _ in nil },
+        runningDisplayNames: { _ in [] },
         installedApplicationURL: { URL(fileURLWithPath: "/\($0).app") },
         displayName: { _, _ in
           loads += 1
@@ -48,7 +48,7 @@ final class ApplicationResourcesTests: XCTestCase {
     let image = NSImage(size: NSSize(width: 16, height: 16))
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: { _ in nil }, installedApplicationURL: { _ in installed },
+        runningDisplayNames: { _ in [] }, installedApplicationURL: { _ in installed },
         displayName: { _, _ in nil },
         icon: { _ in
           loads += 1
@@ -79,16 +79,19 @@ final class ApplicationResourcesTests: XCTestCase {
 
   func testRunningDisplayNameIsFreshAndDoesNotReplaceExplicitBundleName() throws {
     let canonical = "com.example.app"
-    var running: String? = "Running Copy"
+    let firstName = "  Running Copy  \n"
+    var running: [String?] = [nil, "\u{200B}", firstName, "Another Running Copy"]
     var installed: URL? = URL(fileURLWithPath: "/registered.app")
+    var installationLookups = 0
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: {
+        runningDisplayNames: {
           XCTAssertEqual($0, canonical)
           return running
         },
         installedApplicationURL: {
           XCTAssertEqual($0, canonical)
+          installationLookups += 1
           return installed
         },
         displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
@@ -96,12 +99,13 @@ final class ApplicationResourcesTests: XCTestCase {
           ApplicationResourceIdentity(
             identifier: identifier, location: url.path, revision: "1", variant: variant)
         }))
-    XCTAssertEqual(resources.displayName(forBundleIdentifier: " \(canonical)\n"), "Running Copy")
-    running = "Renamed Running Copy"
-    XCTAssertEqual(resources.displayName(forBundleIdentifier: "com.example.app"), running)
-    running = " \n"
+    XCTAssertEqual(resources.displayName(forBundleIdentifier: " \(canonical)\n"), firstName)
+    running = ["Renamed Running Copy"]
+    XCTAssertEqual(resources.displayName(forBundleIdentifier: canonical), "Renamed Running Copy")
+    XCTAssertEqual(installationLookups, 0)
+    running = [" \n\u{200B}"]
     XCTAssertEqual(resources.displayName(forBundleIdentifier: " \(canonical)\n"), "Registered Copy")
-    running = nil
+    running = []
     XCTAssertEqual(resources.displayName(forBundleIdentifier: "com.example.app"), "Registered Copy")
     installed = nil
     XCTAssertNil(resources.displayName(forBundleIdentifier: "com.example.app"))
@@ -112,7 +116,7 @@ final class ApplicationResourcesTests: XCTestCase {
     var loads = 0
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: { _ in nil },
+        runningDisplayNames: { _ in [] },
         installedApplicationURL: { _ in URL(fileURLWithPath: "/selected.app") },
         displayName: { _, _ in nil },
         icon: { _ in
@@ -139,7 +143,7 @@ final class ApplicationResourcesTests: XCTestCase {
     }
     try install("Installed Copy")
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     // Keep a stale registry location after removal without registering a fixture app.
     dependencies.installedApplicationURL = { _ in application }
     let resources = ApplicationResources(dependencies: dependencies)
@@ -175,7 +179,7 @@ final class ApplicationResourcesTests: XCTestCase {
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
     // Keep Launch Services' stale result without registering or launching these fixtures.
     dependencies.installedApplicationURL = { _ in application }
-    dependencies.runningDisplayName = { _ in runningName }
+    dependencies.runningDisplayNames = { _ in [runningName] }
     dependencies.icon = { _ in icon }
     let resources = ApplicationResources(dependencies: dependencies)
 
@@ -210,7 +214,7 @@ final class ApplicationResourcesTests: XCTestCase {
       to: plist)
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
     dependencies.installedApplicationURL = { _ in application }
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     dependencies.identity = { _, _, _ in nil }
     var iconLoads = 0
     dependencies.icon = { _ in
@@ -239,7 +243,7 @@ final class ApplicationResourcesTests: XCTestCase {
       ["CFBundleDisplayName": "Original"], bundleIdentifier: identifier, to: plist)
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
     dependencies.installedApplicationURL = { _ in application }
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     let readInfo = dependencies.installedInfo
     dependencies.installedInfo = { url in
       let info = readInfo(url)
@@ -281,7 +285,7 @@ final class ApplicationResourcesTests: XCTestCase {
       ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url), "Platform Name")
 
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     // Simulate a registered URL without registering or launching a real application.
     dependencies.installedApplicationURL = { _ in url }
     let icon = NSImage()
@@ -308,7 +312,7 @@ final class ApplicationResourcesTests: XCTestCase {
     var loads = 0
     var resources: ApplicationResources? = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
-        runningDisplayName: { _ in nil },
+        runningDisplayNames: { _ in [] },
         installedApplicationURL: { _ in URL(fileURLWithPath: "/selected.app") },
         displayName: { _, _ in nil },
         icon: { _ in
@@ -349,7 +353,7 @@ final class ApplicationResourcesTests: XCTestCase {
     }
     try write("First Name", time: 1000.001)
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     dependencies.installedApplicationURL = { _ in root }
     let resources = ApplicationResources(dependencies: dependencies)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: "com.example.app"), "First Name")
@@ -385,7 +389,7 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertNotNil(dependencies.identity(identifier, root, "icon"))
     try writeInfo(icon: "Other.icns")
     let updated = try XCTUnwrap(dependencies.identity(identifier, root, "icon"))
-    dependencies.runningDisplayName = { _ in nil }
+    dependencies.runningDisplayNames = { _ in [] }
     dependencies.installedApplicationURL = { _ in root }
     let loadDisplayName = dependencies.displayName
     var nameLoads = 0

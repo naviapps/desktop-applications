@@ -69,10 +69,31 @@ func acceptOpeningCancellation(at target: URL, work: URL, bundleIdentifier: Stri
   let firstReceipt = root.appendingPathComponent("cancelled.json")
   let nextReceipt = root.appendingPathComponent("next.json")
   let callbacks = OpeningCallbacks()
+
+  @MainActor
+  func prepare(_ configuration: NSWorkspace.OpenConfiguration, receipt: URL) {
+    configuration.arguments = [
+      receipt.path, "accept", String(ProcessInfo.processInfo.processIdentifier),
+    ]
+    configuration.createsNewApplicationInstance = true
+    configuration.promptsUserIfNeeded = false
+    configuration.addsToRecentItems = false
+    configuration.activates = false
+  }
+
   let liveOpening = ApplicationManagerDependencies.live().requestConfiguredApplicationOpening
   let manager = ApplicationManager(
     dependencies: ApplicationManagerDependencies(
       requestConfiguredApplicationOpening: { workspace, url, configuration, completion in
+        if configuration.arguments.isEmpty {
+          guard url.standardizedFileURL == target.standardizedFileURL,
+            configuration.activates, configuration.allowsRunningApplicationSubstitution
+          else {
+            completion(false)
+            return
+          }
+          prepare(configuration, receipt: nextReceipt)
+        }
         let key = configuration.arguments[0]
         callbacks.dispatched(key)
         if key == firstReceipt.path {
@@ -87,18 +108,6 @@ func acceptOpeningCancellation(at target: URL, work: URL, bundleIdentifier: Stri
       }
     )
   )
-
-  func configuration(receipt: URL) -> NSWorkspace.OpenConfiguration {
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.arguments = [
-      receipt.path, "accept", String(ProcessInfo.processInfo.processIdentifier),
-    ]
-    configuration.createsNewApplicationInstance = true
-    configuration.promptsUserIfNeeded = false
-    configuration.addsToRecentItems = false
-    configuration.activates = false
-    return configuration
-  }
 
   func cleanUp() async throws {
     var errors: [String] = []
@@ -127,11 +136,11 @@ func acceptOpeningCancellation(at target: URL, work: URL, bundleIdentifier: Stri
   do {
     var firstResult: Result<ApplicationRequestResult<ApplicationLaunchError>, any Error>?
     let first = Task { @MainActor in
+      let configuration = NSWorkspace.OpenConfiguration()
+      prepare(configuration, receipt: firstReceipt)
       do {
         firstResult = .success(
-          try await manager.openApplication(
-            at: target,
-            configuration: configuration(receipt: firstReceipt)))
+          try await manager.openApplication(at: target, configuration: configuration))
       } catch {
         firstResult = .failure(error)
       }
@@ -147,14 +156,13 @@ func acceptOpeningCancellation(at target: URL, work: URL, bundleIdentifier: Stri
       throw AcceptanceError.failed("Opening returned a launch result instead of CancellationError")
     }
 
-    var nextResult: Result<ApplicationRequestResult<ApplicationLaunchError>, any Error>?
+    var nextResult: Result<ApplicationRequestResult<ApplicationTargetLaunchError>, any Error>?
     var nextCompletedBeforeItsCallback = false
     let next = Task { @MainActor in
       do {
         nextResult = .success(
-          try await manager.openApplication(
-            at: target,
-            configuration: configuration(receipt: nextReceipt)))
+          try await manager.launchApplication(
+            target.deletingPathExtension().lastPathComponent, searchDirectories: [work.path]))
       } catch {
         nextResult = .failure(error)
       }

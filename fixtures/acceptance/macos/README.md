@@ -41,8 +41,9 @@ The cancellation case cancels its own Swift task at the live adapter's dispatch
 boundary, after the SDK has installed its continuation and cancellation handler.
 It then dispatches the actual AppKit request and forwards its real callback
 immediately. `CancellationError` must win within two seconds, and the later real
-callback must leave that result unchanged. A second instance must complete from
-its own callback and receipt; both receipts identify distinct owned processes.
+callback must leave that result unchanged. The SDK resolves the second launch
+by name from the fixture directory. It must complete from its own AppKit callback,
+and both receipts must identify distinct owned processes.
 No target startup gate or assumption about AppKit callback timing is involved.
 Deterministic unit tests separately cover late and duplicate callbacks, subsequent
 request recovery, and cancellation/completion races. This native case does not

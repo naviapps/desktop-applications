@@ -37,6 +37,12 @@ int main(void) {
         response);
     assert(strcmp(response, "{\"value\":\"targetChanged\"}") == 0);
 
+    const char launch[] = "{\"kind\":\"launch\",\"target\":\"Example.APP\"}";
+    copy_response(desktop_applications_query(5, (const uint8_t *)launch, sizeof launch - 1),
+                  response);
+    assert(strstr(response, "\"order\":[\"registered\",\"named\"]") != NULL);
+    assert(strstr(response, "\"bundleFileName\":\"Example.APP\"") != NULL);
+
     DesktopApplicationsResourceCache *cache = desktop_applications_resource_cache_create();
     assert(cache != NULL);
     DesktopApplicationsResourceIdentity resource = {
