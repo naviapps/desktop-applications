@@ -27,22 +27,7 @@ final class ApplicationManagerOpeningValidationTests: XCTestCase {
     }
   }
 
-  func testValidatesResolvedApplicationBundleURLInputs() async throws {
-    for scenario in InvalidApplicationBundleURLScenario.allCases {
-      let url = try scenario.makeURL(for: self)
-
-      try await assertOpeningResolvedApplicationValidationError(
-        url,
-        scenario.expectedError,
-        bundleIdentifier: Self.bundleIdentifier,
-        message: scenario.name
-      )
-    }
-  }
-
   private static let blankBundleIdentifier = "   "
-  private static let bundleIdentifier = "com.example.app"
-
 }
 
 private enum InvalidApplicationBundleURLScenario: CaseIterable {

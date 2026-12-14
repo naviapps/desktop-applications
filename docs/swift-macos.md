@@ -21,18 +21,13 @@ ownership, `captureFrontmost()` and `isCurrentFrontmost()` sample the frontmost
 application on the main actor. These checks do not activate an application, hold
 focus, or make a later OS operation atomic.
 
-`openApplication(bundleIdentifier:configuration:)` rechecks a standard macOS
-bundle's current identifier before dispatch, ignoring ASCII letter case. It reads
-`Contents/Info-macos.plist` if present, otherwise `Contents/Info.plist`, from a
-regular file up to 4 MiB. A readable, different identifier returns
-`installedApplicationNotFound`. If metadata cannot be verified in this layout,
-the usual bundle validation still applies. Use
-`openApplication(at:expectedBundleIdentifier:configuration:)` to validate and open
-the caller-selected installation. Pass `expectedBundleIdentifier` to the
-URL request to require a readable identifier matching the supplied spelling,
-including case and whitespace. It uses the same fresh metadata source and
-returns `invalidApplicationBundleURL` for a missing or different identifier.
-The identifier check and the OS launch request are separate operations.
+Use `openApplication(at:expectedBundleIdentifier:configuration:)` to validate
+and open the caller-selected installation. Pass `expectedBundleIdentifier` to
+require a readable identifier matching the supplied spelling, including case
+and whitespace. The request reads `Contents/Info-macos.plist` if present,
+otherwise `Contents/Info.plist`, from a regular file up to 4 MiB. A missing or
+different identifier returns `invalidApplicationBundleURL`. The identifier
+check and the OS launch request are separate operations.
 
 Use `openRegisteredApplication(bundleIdentifier:configuration:)` to try the
 preferred application and then the remaining registered installations in

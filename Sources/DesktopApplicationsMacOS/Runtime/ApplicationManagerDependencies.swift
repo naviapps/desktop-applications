@@ -30,7 +30,6 @@ struct ApplicationManagerDependencies {
       _ configuration: NSWorkspace.OpenConfiguration,
       _ completion: @escaping @Sendable (Bool) -> Void
     ) -> Void = { _, _, _, completion in completion(false) }
-  private(set) var fileExists: @MainActor @Sendable (URL) -> Bool = Self.defaultFileExists
   private(set) var pathIsDirectory: @MainActor @Sendable (URL) -> Bool? =
     ApplicationBundleResolver.pathIsDirectory
   private(set) var executableFileExists: @MainActor @Sendable (URL) -> Bool = Self
@@ -71,10 +70,6 @@ struct ApplicationManagerDependencies {
         WorkspaceApplicationEventSource(workspace: workspace)
       }
     )
-  }
-
-  private static func defaultFileExists(_ url: URL) -> Bool {
-    FileManager.default.fileExists(atPath: url.path)
   }
 
   private static func defaultExecutableFileExists(_ url: URL) -> Bool {

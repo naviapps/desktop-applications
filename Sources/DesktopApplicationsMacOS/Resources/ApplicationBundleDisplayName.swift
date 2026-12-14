@@ -36,14 +36,12 @@ public enum ApplicationBundleDisplayName {
 }
 
 enum ApplicationBundleMetadata {
-  static func infoPlistURL(
-    for applicationURL: URL,
-    fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }
-  ) -> URL {
+  static func infoPlistURL(for applicationURL: URL) -> URL {
     let contents = applicationURL.appendingPathComponent("Contents", isDirectory: true)
     // Foundation gives the macOS-specific file precedence in this bundle layout.
     let platformPlist = contents.appendingPathComponent("Info-macos.plist")
-    return fileExists(platformPlist) ? platformPlist : contents.appendingPathComponent("Info.plist")
+    return FileManager.default.fileExists(atPath: platformPlist.path)
+      ? platformPlist : contents.appendingPathComponent("Info.plist")
   }
 
   // Foundation caches Bundle metadata. Read the current installation directly.

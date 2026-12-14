@@ -10,7 +10,8 @@ final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
     XCTAssertNil(manager.runningApplication(processIdentifier: -1))
     XCTAssertTrue(manager.runningApplications(bundleIdentifier: " ").isEmpty)
     XCTAssertNil(manager.installedApplicationURL(bundleIdentifier: " "))
-    let opening = try await manager.openApplication(bundleIdentifier: " ", configuration: .init())
+    let opening = try await manager.openRegisteredApplication(
+      bundleIdentifier: " ", configuration: .init())
     XCTAssertEqual(opening, .failed(.invalidBundleIdentifier))
     XCTAssertEqual(
       manager.activateApplication(processIdentifier: -1), .failed(.invalidProcessIdentifier))

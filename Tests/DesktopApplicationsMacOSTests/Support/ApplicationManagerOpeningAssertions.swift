@@ -28,7 +28,7 @@ func assertOpeningApplicationValidationError(
   line: UInt = #line
 ) async throws {
   let runtime = applicationRuntimeRejectingOpeningRequestDependencies(file: file, line: line)
-  let result = try await runtime.openApplication(
+  let result = try await runtime.openRegisteredApplication(
     bundleIdentifier: bundleIdentifier,
     configuration: NSWorkspace.OpenConfiguration()
   )
@@ -52,25 +52,23 @@ func assertOpeningApplicationValidationError(
 }
 
 @MainActor
-func assertOpeningResolvedApplicationValidationError(
-  _ url: URL,
-  _ expectedError: ApplicationLaunchError,
-  bundleIdentifier: String = "com.example.app",
-  message: String = "",
-  file: StaticString = #filePath,
-  line: UInt = #line
-) async throws {
-  let runtime = applicationRuntimeResolvingApplicationBundleURL(
-    url,
-    for: bundleIdentifier,
-    unexpectedOpenMessage:
-      "Invalid resolved application bundle URL should not request opening.",
-    file: file,
-    line: line
+func applicationRuntimeRejectingOpeningRequestDependencies(
+  file: StaticString = #filePath, line: UInt = #line
+) -> ApplicationManager {
+  ApplicationManager(
+    dependencies: ApplicationManagerDependencies(
+      installedApplicationURL: { _, _ in
+        XCTFail("Invalid input should not perform an application lookup.", file: file, line: line)
+        return nil
+      },
+      installedApplicationURLs: { _, _ in
+        XCTFail("Invalid input should not perform an application lookup.", file: file, line: line)
+        return []
+      },
+      requestConfiguredApplicationOpening: { _, _, _, completion in
+        XCTFail("Invalid input should not dispatch an opening request.", file: file, line: line)
+        completion(false)
+      }
+    )
   )
-  let result = try await runtime.openApplication(
-    bundleIdentifier: bundleIdentifier,
-    configuration: NSWorkspace.OpenConfiguration()
-  )
-  assertFailedOpeningOutcome(result, expectedError, message, file: file, line: line)
 }

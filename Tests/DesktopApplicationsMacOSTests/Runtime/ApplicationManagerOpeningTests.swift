@@ -9,103 +9,6 @@ import XCTest
 @MainActor
 final class ApplicationManagerOpeningTests: XCTestCase {
 
-  func testOpenApplicationByBundleIdentifierRejectsDifferentBundleAtRegisteredURL() async throws {
-    let applicationURL = try temporaryApplicationBundleURL()
-
-    // The fixture is a valid APPL declaring "com.example.app"; the lookup is stale.
-    try await assertOpeningResolvedApplicationValidationError(
-      applicationURL, .installedApplicationNotFound, bundleIdentifier: Self.missingBundleIdentifier)
-  }
-
-  func testOpenApplicationByBundleIdentifierKeepsValidLookupWithUnavailableIdentity() async throws {
-    let applicationURL = try temporaryApplicationBundleURL(bundleIdentifier: nil)
-
-    let recorder = ApplicationOpeningRequestRecorder(applicationURL: applicationURL)
-    let runtime = recorder.runtimeRequestingConfiguredApplicationOpening()
-    let configuration = NSWorkspace.OpenConfiguration()
-    let result = try await runtime.openApplication(
-      bundleIdentifier: Self.bundleIdentifier, configuration: configuration)
-    XCTAssertEqual(result, .requestAccepted)
-    recorder.assertRequestedOpening(applicationURL, configuration: configuration)
-  }
-
-  func testOpenApplicationByBundleIdentifierPrefersMacOSSpecificMetadata() async throws {
-    let platformIdentifier = "com.example.platform"
-    let applicationURL = try temporaryApplicationBundleURL(
-      macOSBundleIdentifier: platformIdentifier)
-
-    try await assertOpeningResolvedApplicationValidationError(
-      applicationURL, .installedApplicationNotFound)
-
-    let recorder = ApplicationOpeningRequestRecorder(applicationURL: applicationURL)
-    let runtime = recorder.runtimeRequestingConfiguredApplicationOpening()
-    let configuration = NSWorkspace.OpenConfiguration()
-    let result = try await runtime.openApplication(
-      bundleIdentifier: platformIdentifier, configuration: configuration)
-    XCTAssertEqual(result, .requestAccepted)
-    recorder.assertRequestedOpening(applicationURL, configuration: configuration)
-  }
-
-  func testOpenApplicationByBundleIdentifierMatchesDifferentCaseAfterTrimming() async throws {
-    let applicationURL = try temporaryApplicationBundleURL(bundleIdentifier: "Com.Example.App")
-    let configuration = NSWorkspace.OpenConfiguration()
-    let recorder = ApplicationOpeningRequestRecorder(applicationURL: applicationURL)
-    let runtime = recorder.runtimeRequestingConfiguredApplicationOpening()
-
-    let result = try await runtime.openApplication(
-      bundleIdentifier: Self.paddedBundleIdentifier,
-      configuration: configuration
-    )
-
-    XCTAssertEqual(result, .requestAccepted)
-    recorder.assertLookedUp(Self.bundleIdentifier)
-    recorder.assertRequestedOpening(applicationURL, configuration: configuration)
-  }
-
-  func testOpenApplicationByBundleIdentifierValidatesResolvedURL() async throws {
-    let fileURL = try temporaryFileURL()
-    let runtime = ApplicationOpeningRequestRecorder(
-      applicationURL: fileURL,
-      unexpectedOpenMessage: "Invalid resolved application URL should not request opening."
-    ).runtimeRequestingConfiguredApplicationOpening()
-
-    let result = try await runtime.openApplication(
-      bundleIdentifier: Self.invalidBundleIdentifier,
-      configuration: NSWorkspace.OpenConfiguration()
-    )
-
-    assertFailedOpeningOutcome(result, .invalidApplicationBundleURL)
-  }
-
-  func testOpenApplicationByBundleIdentifierReportsMissingApplication() async throws {
-    let runtime = ApplicationOpeningRequestRecorder(
-      applicationURL: nil,
-      unexpectedOpenMessage: "Missing bundle identifier lookup should not request URL opening."
-    ).runtimeRequestingConfiguredApplicationOpening()
-
-    let result = try await runtime.openApplication(
-      bundleIdentifier: Self.missingBundleIdentifier,
-      configuration: NSWorkspace.OpenConfiguration()
-    )
-
-    assertFailedOpeningOutcome(result, .installedApplicationNotFound)
-  }
-
-  func testOpenApplicationByBundleIdentifierReportsRequestRejection() async throws {
-    let applicationURL = try temporaryApplicationBundleURL()
-    let runtime = ApplicationOpeningRequestRecorder(
-      applicationURL: applicationURL,
-      result: false
-    ).runtimeRequestingConfiguredApplicationOpening()
-
-    let result = try await runtime.openApplication(
-      bundleIdentifier: Self.bundleIdentifier,
-      configuration: NSWorkspace.OpenConfiguration()
-    )
-
-    assertFailedOpeningOutcome(result, .requestRejected)
-  }
-
   func testOpenApplicationAtURLRequestsConfiguredApplicationOpening() async throws {
     let applicationDirectory = try temporaryApplicationBundleURL()
 
@@ -224,8 +127,4 @@ final class ApplicationManagerOpeningTests: XCTestCase {
   }
 
   private static let bundleIdentifier = "com.example.app"
-  private static let invalidBundleIdentifier = "com.example.invalid"
-  private static let missingBundleIdentifier = "com.example.missing"
-  private static let paddedBundleIdentifier = " \(bundleIdentifier)\n"
-
 }

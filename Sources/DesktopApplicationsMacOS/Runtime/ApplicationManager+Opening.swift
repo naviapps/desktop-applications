@@ -55,19 +55,6 @@ extension ApplicationManager {
     return .failed(.unresolved)
   }
 
-  /// Validates and opens an installed application asynchronously.
-  /// Rejects a standard macOS bundle whose readable identifier differs from the request.
-  /// Throws `CancellationError` if cancellation wins completion. A dispatched
-  /// OS request may still launch the application after the wait is cancelled.
-  public func openApplication(
-    bundleIdentifier: String,
-    configuration: NSWorkspace.OpenConfiguration
-  ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationLaunchError> {
-    try await requestOpening(
-      validatedInstalledApplicationURL(bundleIdentifier: bundleIdentifier),
-      configuration: configuration)
-  }
-
   /// Tries the preferred registered application, then other installations in registry order.
   /// Each distinct URL must have fresh metadata matching the trimmed identifier exactly.
   /// Missing or invalid bundles allow another attempt. An OS rejection ends the search.
@@ -124,13 +111,12 @@ extension ApplicationManager {
     configuration: NSWorkspace.OpenConfiguration
   ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationLaunchError> {
     try await requestOpening(
-      validatedExecutableURL(for: url, expectedBundleIdentifier: expectedBundleIdentifier)
-        .map { _ in url },
+      validatedBundleURL(for: url, expectedBundleIdentifier: expectedBundleIdentifier),
       configuration: configuration)
   }
 
-  private func validatedExecutableURL(
-    for url: URL, expectedBundleIdentifier: String? = nil
+  private func validatedBundleURL(
+    for url: URL, expectedBundleIdentifier: String?
   ) -> Result<URL, ApplicationLaunchError> {
     guard url.isFileURL, ApplicationBundleResolver.hasApplicationExtension(url) else {
       return .failure(.invalidApplicationBundleURL)
@@ -139,11 +125,11 @@ extension ApplicationManager {
       return .failure(.applicationBundleNotFound)
     }
     guard isDirectory else { return .failure(.invalidApplicationBundleURL) }
-    return validatedExecutableURL(
+    return validatedBundleURL(
       inBundleAt: url, expectedBundleIdentifier: expectedBundleIdentifier)
   }
 
-  private func validatedExecutableURL(
+  private func validatedBundleURL(
     inBundleAt url: URL, expectedBundleIdentifier: String? = nil
   ) -> Result<URL, ApplicationLaunchError> {
     if let expectedBundleIdentifier {
@@ -163,7 +149,7 @@ extension ApplicationManager {
     else {
       return .failure(.invalidApplicationBundleURL)
     }
-    return .success(executableURL)
+    return .success(url)
   }
 
   private func launchResolvedBundle(
@@ -172,59 +158,13 @@ extension ApplicationManager {
     failure: (ApplicationLaunchError) -> ApplicationTargetLaunchError
   ) async throws(CancellationError) -> ApplicationRequestResult<ApplicationTargetLaunchError> {
     let result = try await requestOpening(
-      validatedExecutableURL(inBundleAt: url).map { _ in url },
+      validatedBundleURL(inBundleAt: url),
       configuration: configuration)
     if Task.isCancelled { throw CancellationError() }
     switch result {
     case .requestAccepted: return .requestAccepted
     case .failed(let error): return .failed(failure(error))
     }
-  }
-
-  private func validatedInstalledApplicationURL(
-    bundleIdentifier: String
-  ) -> Result<URL, ApplicationLaunchError> {
-    guard let bundleIdentifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
-    else {
-      return .failure(.invalidBundleIdentifier)
-    }
-    guard
-      let appURL = installedApplicationURL(matchingBundleIdentifier: bundleIdentifier)
-    else {
-      return .failure(.installedApplicationNotFound)
-    }
-    let executableURL: URL
-    switch validatedExecutableURL(for: appURL) {
-    case .success(let url): executableURL = url
-    case .failure(let error): return .failure(error)
-    }
-    if let identifier = installedLaunchIdentifier(at: appURL, executableURL: executableURL),
-      !Self.matchesBundleIdentifier(identifier, bundleIdentifier)
-    {
-      return .failure(.installedApplicationNotFound)
-    }
-    return .success(appURL)
-  }
-
-  private func installedLaunchIdentifier(at appURL: URL, executableURL: URL) -> String? {
-    let contents = appURL.appendingPathComponent("Contents", isDirectory: true)
-    let executableDirectory = contents.appendingPathComponent("MacOS", isDirectory: true)
-    guard
-      executableURL.deletingLastPathComponent().standardizedFileURL.path
-        == executableDirectory.standardizedFileURL.path
-    else { return nil }
-
-    let plist = ApplicationBundleMetadata.infoPlistURL(
-      for: appURL, fileExists: dependencies.fileExists)
-    return ApplicationBundleIdentifierInput.identifier(inInfoPlistAt: plist)
-  }
-
-  private static func matchesBundleIdentifier(_ actual: String, _ expected: String) -> Bool {
-    // Apple's case-insensitive bundle identifier alphabet uses ASCII letters.
-    func lowercaseASCII(_ byte: UInt8) -> UInt8 {
-      (65...90).contains(byte) ? byte + 32 : byte
-    }
-    return actual.utf8.elementsEqual(expected.utf8) { lowercaseASCII($0) == lowercaseASCII($1) }
   }
 
   private func requestOpening(
