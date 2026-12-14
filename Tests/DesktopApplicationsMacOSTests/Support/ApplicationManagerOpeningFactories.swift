@@ -15,10 +15,6 @@ func applicationRuntimeRejectingOpeningRequestDependencies(
         XCTFail("Invalid input should not perform an application lookup.", file: file, line: line)
         return nil
       },
-      requestOpening: { _, _ in
-        XCTFail("Invalid input should not request opening.", file: file, line: line)
-        return true
-      },
       requestConfiguredApplicationOpening: { _, _, _, completion in
         XCTFail(
           "Invalid input should not request configured application bundle opening.",
@@ -44,10 +40,6 @@ func applicationRuntimeResolvingApplicationBundleURL(
       installedApplicationURL: { _, bundleIdentifier in
         XCTAssertEqual(bundleIdentifier, expectedBundleIdentifier, file: file, line: line)
         return url
-      },
-      requestOpening: { _, _ in
-        XCTFail(unexpectedOpenMessage, file: file, line: line)
-        return true
       },
       requestConfiguredApplicationOpening: { _, _, _, completion in
         XCTFail(unexpectedOpenMessage, file: file, line: line)

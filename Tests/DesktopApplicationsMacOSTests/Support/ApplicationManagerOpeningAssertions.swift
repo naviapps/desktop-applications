@@ -28,12 +28,6 @@ func assertOpeningApplicationValidationError(
   line: UInt = #line
 ) async throws {
   let runtime = applicationRuntimeRejectingOpeningRequestDependencies(file: file, line: line)
-  assertFailedOpeningOutcome(
-    runtime.openApplication(bundleIdentifier: bundleIdentifier),
-    expectedError,
-    file: file,
-    line: line
-  )
   let result = try await runtime.openApplication(
     bundleIdentifier: bundleIdentifier,
     configuration: NSWorkspace.OpenConfiguration()
@@ -50,13 +44,6 @@ func assertOpeningApplicationValidationError(
   line: UInt = #line
 ) async throws {
   let runtime = applicationRuntimeRejectingOpeningRequestDependencies(file: file, line: line)
-  assertFailedOpeningOutcome(
-    runtime.openApplication(at: url),
-    expectedError,
-    message,
-    file: file,
-    line: line
-  )
   let result = try await runtime.openApplication(
     at: url,
     configuration: NSWorkspace.OpenConfiguration()
@@ -78,13 +65,6 @@ func assertOpeningResolvedApplicationValidationError(
     for: bundleIdentifier,
     unexpectedOpenMessage:
       "Invalid resolved application bundle URL should not request opening.",
-    file: file,
-    line: line
-  )
-  assertFailedOpeningOutcome(
-    runtime.openApplication(bundleIdentifier: bundleIdentifier),
-    expectedError,
-    message,
     file: file,
     line: line
   )

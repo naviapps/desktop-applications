@@ -26,19 +26,6 @@ final class ApplicationOpeningRequestRecorder {
     self.unexpectedOpenMessage = unexpectedOpenMessage
   }
 
-  func runtimeRequestingOpening() -> ApplicationManager {
-    ApplicationManager(
-      workspace: workspace,
-      dependencies: ApplicationManagerDependencies(
-        installedApplicationURL: lookupInstalledApplicationURL,
-        requestOpening: { workspace, url in
-          self.recordOpeningRequest(workspace: workspace, url: url)
-          return self.result
-        }
-      )
-    )
-  }
-
   func runtimeRequestingConfiguredApplicationOpening() -> ApplicationManager {
     ApplicationManager(
       workspace: workspace,
@@ -63,7 +50,7 @@ final class ApplicationOpeningRequestRecorder {
 
   func assertRequestedOpening(
     _ expectedURL: URL,
-    configuration expectedConfiguration: NSWorkspace.OpenConfiguration? = nil,
+    configuration expectedConfiguration: NSWorkspace.OpenConfiguration,
     file: StaticString = #filePath,
     line: UInt = #line
   ) {
@@ -84,7 +71,7 @@ final class ApplicationOpeningRequestRecorder {
   private func recordOpeningRequest(
     workspace: NSWorkspace,
     url: URL,
-    configuration: NSWorkspace.OpenConfiguration? = nil
+    configuration: NSWorkspace.OpenConfiguration
   ) {
     if let unexpectedOpenMessage {
       XCTFail(unexpectedOpenMessage)

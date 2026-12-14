@@ -5,13 +5,13 @@ import XCTest
 
 final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
   @MainActor
-  func testQueriesAndInvalidRequestsAreUsableWithoutTestableImport() {
+  func testQueriesAndInvalidRequestsAreUsableWithoutTestableImport() async throws {
     let manager = ApplicationManager()
     XCTAssertNil(manager.runningApplication(processIdentifier: -1))
     XCTAssertTrue(manager.runningApplications(bundleIdentifier: " ").isEmpty)
     XCTAssertNil(manager.installedApplicationURL(bundleIdentifier: " "))
-    XCTAssertEqual(
-      manager.openApplication(bundleIdentifier: " "), .failed(.invalidBundleIdentifier))
+    let opening = try await manager.openApplication(bundleIdentifier: " ", configuration: .init())
+    XCTAssertEqual(opening, .failed(.invalidBundleIdentifier))
     XCTAssertEqual(
       manager.activateApplication(processIdentifier: -1), .failed(.invalidProcessIdentifier))
     XCTAssertEqual(

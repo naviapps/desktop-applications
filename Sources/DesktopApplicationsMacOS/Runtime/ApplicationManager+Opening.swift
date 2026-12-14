@@ -55,20 +55,8 @@ extension ApplicationManager {
     return .failed(.unresolved)
   }
 
-  /// Validates and opens an installed application matching the bundle identifier.
-  /// Rejects a standard macOS bundle whose readable identifier differs from the request.
-  public func openApplication(bundleIdentifier: String) -> ApplicationRequestResult<
-    ApplicationLaunchError
-  > {
-    requestOpening(validatedInstalledApplicationURL(bundleIdentifier: bundleIdentifier))
-  }
-
-  /// Validates and opens the application bundle at the file URL.
-  public func openApplication(at url: URL) -> ApplicationRequestResult<ApplicationLaunchError> {
-    requestOpening(validatedExecutableURL(for: url).map { _ in url })
-  }
-
   /// Validates and opens an installed application asynchronously.
+  /// Rejects a standard macOS bundle whose readable identifier differs from the request.
   /// Throws `CancellationError` if cancellation wins completion. A dispatched
   /// OS request may still launch the application after the wait is cancelled.
   public func openApplication(
@@ -237,17 +225,6 @@ extension ApplicationManager {
       (65...90).contains(byte) ? byte + 32 : byte
     }
     return actual.utf8.elementsEqual(expected.utf8) { lowercaseASCII($0) == lowercaseASCII($1) }
-  }
-
-  private func requestOpening(_ target: Result<URL, ApplicationLaunchError>)
-    -> ApplicationRequestResult<ApplicationLaunchError>
-  {
-    switch target {
-    case .success(let url):
-      Self.requestResult(
-        isAccepted: dependencies.requestOpening(workspace, url), rejectedError: .requestRejected)
-    case .failure(let error): .failed(error)
-    }
   }
 
   private func requestOpening(

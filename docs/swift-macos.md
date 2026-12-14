@@ -21,13 +21,14 @@ ownership, `captureFrontmost()` and `isCurrentFrontmost()` sample the frontmost
 application on the main actor. These checks do not activate an application, hold
 focus, or make a later OS operation atomic.
 
-Opening by bundle identifier rechecks a standard macOS bundle's current
-identifier before dispatch, ignoring ASCII letter case. It reads
+`openApplication(bundleIdentifier:configuration:)` rechecks a standard macOS
+bundle's current identifier before dispatch, ignoring ASCII letter case. It reads
 `Contents/Info-macos.plist` if present, otherwise `Contents/Info.plist`, from a
 regular file up to 4 MiB. A readable, different identifier returns
 `installedApplicationNotFound`. If metadata cannot be verified in this layout,
-the usual bundle validation still applies. Opening by file URL validates the
-caller-selected installation. Pass `expectedBundleIdentifier` to a configured
+the usual bundle validation still applies. Use
+`openApplication(at:expectedBundleIdentifier:configuration:)` to validate and open
+the caller-selected installation. Pass `expectedBundleIdentifier` to the
 URL request to require a readable identifier matching the supplied spelling,
 including case and whitespace. It uses the same fresh metadata source and
 returns `invalidApplicationBundleURL` for a missing or different identifier.
@@ -68,7 +69,7 @@ Subscribe before reading the initial `runningApplications(activationPolicy:)`
 snapshot, then requery with the same filter after each coalesced invalidation.
 Cancel the consuming task to end observation.
 
-Configured application opening uses `try await` and throws `CancellationError`
+Application opening uses `try await` and throws `CancellationError`
 when cancellation wins completion. An already cancelled task skips lookup,
 validation and dispatch. Cancellation after dispatch ends the wait promptly;
 AppKit may still complete the launch. The first callback or cancellation wins,
