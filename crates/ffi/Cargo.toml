@@ -22,3 +22,15 @@ crate-type = ["cdylib"]
 desktop-applications.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSData",
+  "NSDictionary",
+  "NSError",
+  "NSPropertyList",
+  "NSString",
+] }

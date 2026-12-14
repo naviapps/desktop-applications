@@ -114,9 +114,9 @@ If a registered installation disappears, installed resources return nil instead 
 a file-name or generic file-icon fallback. When loading installed resources, a
 readable bundle identifier that differs from the requested identifier also returns
 nil. Running names still come from running metadata; reinstallation at the same
-location is read afresh. The installed-resource cache reads property-list metadata
-only from regular files up to 4 MiB per file; unavailable or oversized metadata
-falls back to the remaining name sources.
+location is read afresh. The Rust reader shared by launch validation and installed
+resources reads property-list metadata and localized strings from regular files
+up to 4 MiB per file. Unavailable metadata falls back to the remaining name sources.
 
 The AppKit adapter resolves the registered URL on every lookup and samples bundle,
 plist and localized-name file metadata. Installed resource lookup uses

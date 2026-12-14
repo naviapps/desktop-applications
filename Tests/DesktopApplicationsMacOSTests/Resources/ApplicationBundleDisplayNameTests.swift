@@ -36,6 +36,19 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     XCTAssertTrue(ApplicationBundleMetadata.dictionary(url).isEmpty)
   }
 
+  func testFreshDisplayNameReadsOpenStepLocalizedStrings() throws {
+    let url = try temporaryFixtureDirectory(pathExtension: "app")
+    let bundle = try makeLocalizedBundle(
+      at: url, identifier: "com.example.openstep", localizedDisplayName: "Original")
+    let strings = try XCTUnwrap(bundle.url(forResource: "InfoPlist", withExtension: "strings"))
+    try Data(#""CFBundleDisplayName" = "Updated Name";"#.utf8).write(to: strings)
+
+    XCTAssertEqual(
+      ApplicationBundleDisplayName.freshDisplayName(
+        for: bundle, applicationURL: url, info: ApplicationBundleMetadata.installedInfo(at: url)),
+      "Updated Name")
+  }
+
   @MainActor
   func testLocalizedSelectedCopyIsIndependentOfCompetingRunningMetadata() throws {
     let url = try temporaryFixtureDirectory(pathExtension: "app")

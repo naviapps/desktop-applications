@@ -139,9 +139,7 @@ extension ApplicationManager {
   ) -> Result<URL, ApplicationLaunchError> {
     if let expectedBundleIdentifier {
       // Check the bounded, uncached metadata before asking Foundation to open the bundle.
-      let identifier =
-        ApplicationBundleMetadata.installedInfo(at: url)["CFBundleIdentifier"]
-        as? String
+      let identifier = ApplicationBundleMetadata.installedInfo(at: url)["CFBundleIdentifier"]
       guard identifier == expectedBundleIdentifier else {
         return .failure(.invalidApplicationBundleURL)
       }

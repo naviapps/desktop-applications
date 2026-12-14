@@ -247,7 +247,7 @@ final class ApplicationResourcesTests: XCTestCase {
     let readInfo = dependencies.installedInfo
     dependencies.installedInfo = { url in
       let info = readInfo(url)
-      if info["CFBundleIdentifier"] as? String == identifier {
+      if info["CFBundleIdentifier"] == identifier {
         do {
           try writeApplicationFixtureInfo(
             ["CFBundleDisplayName": "Replacement"], bundleIdentifier: replacement, to: plist,

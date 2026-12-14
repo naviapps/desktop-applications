@@ -5,6 +5,8 @@ use desktop_applications::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::panic::catch_unwind;
+#[cfg(target_os = "macos")]
+mod bundle_metadata;
 mod resource_cache;
 pub use resource_cache::*;
 
@@ -15,7 +17,7 @@ pub struct Buffer(Vec<u8>);
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 7u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 8u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -32,9 +34,19 @@ struct Target {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum BundleQuery {
-    Launch { target: String },
-    RegistrationFailure { error: RegistrationFailure },
-    DisplayName { candidates: Vec<Option<String>> },
+    Launch {
+        target: String,
+    },
+    RegistrationFailure {
+        error: RegistrationFailure,
+    },
+    DisplayName {
+        candidates: Vec<Option<String>>,
+    },
+    #[cfg(target_os = "macos")]
+    Metadata {
+        path: Vec<u8>,
+    },
 }
 
 #[derive(Serialize)]
@@ -43,6 +55,8 @@ enum BundleReply {
     Launch(ApplicationLaunchPlan),
     RegistrationFallback(RegistrationFallback),
     DisplayName(Option<String>),
+    #[cfg(target_os = "macos")]
+    Metadata(bundle_metadata::Metadata),
 }
 
 impl BundleQuery {
@@ -55,6 +69,8 @@ impl BundleQuery {
             Self::DisplayName { candidates } => {
                 BundleReply::DisplayName(select_display_name(candidates))
             }
+            #[cfg(target_os = "macos")]
+            Self::Metadata { path } => BundleReply::Metadata(bundle_metadata::read(&path)),
         }
     }
 }
@@ -98,7 +114,7 @@ fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
 }
 
 /// Operations: identifier normalization (1), recorded-target validation (2),
-/// and bundle launch and display name queries (5).
+/// and bundle launch, fresh metadata, and display name queries (5).
 ///
 /// Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 /// or `error`. Null indicates null/oversized input or a caught panic.

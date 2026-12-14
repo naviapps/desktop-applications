@@ -91,7 +91,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 7 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 8 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.

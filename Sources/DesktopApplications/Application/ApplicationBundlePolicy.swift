@@ -45,4 +45,12 @@ package enum ApplicationBundlePolicy {
     }
     return try? NativeCore.query(5, Request(candidates: candidates))
   }
+
+  package static func metadata(atPath path: [UInt8]) -> [String: String] {
+    struct Request: Encodable {
+      let kind = "metadata"
+      let path: [UInt8]
+    }
+    return (try? NativeCore.query(5, Request(path: path))) ?? [:]
+  }
 }

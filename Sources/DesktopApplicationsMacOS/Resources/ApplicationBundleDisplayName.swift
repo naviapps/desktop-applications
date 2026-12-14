@@ -12,13 +12,13 @@ public enum ApplicationBundleDisplayName {
   }
 
   static func freshDisplayName(
-    for bundle: Bundle, applicationURL: URL, info: [String: Any]
+    for bundle: Bundle, applicationURL: URL, info: [String: String]
   ) -> String {
     let localized = ApplicationBundleMetadata.dictionary(
       bundle.url(forResource: "InfoPlist", withExtension: "strings"))
     return resolve(
-      applicationURL: applicationURL, localized: { localized[$0] as? String },
-      unlocalized: { info[$0] as? String })
+      applicationURL: applicationURL, localized: { localized[$0] },
+      unlocalized: { info[$0] })
   }
 
   private static func resolve(
@@ -42,39 +42,16 @@ enum ApplicationBundleMetadata {
   }
 
   // Foundation caches Bundle metadata. Read the current installation directly.
-  static func installedInfo(at applicationURL: URL) -> [String: Any] {
+  static func installedInfo(at applicationURL: URL) -> [String: String] {
     dictionary(infoPlistURL(for: applicationURL))
   }
 
-  private static let maximumMetadataBytes = 4 * 1024 * 1024
-
-  static func dictionary(_ url: URL?) -> [String: Any] {
-    guard let url, let data = try? readMetadata(at: url),
-      let value = try? PropertyListSerialization.propertyList(from: data, format: nil)
-    else { return [:] }
-    return value as? [String: Any] ?? [:]
-  }
-
-  private static func readMetadata(at url: URL) throws -> Data? {
-    guard url.isFileURL else { return nil }
-    let descriptor = url.withUnsafeFileSystemRepresentation { path in
-      guard let path else { return Int32(-1) }
-      return Darwin.open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+  static func dictionary(_ url: URL?) -> [String: String] {
+    guard let url, url.isFileURL else { return [:] }
+    return url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return [:] }
+      let bytes = UnsafeRawBufferPointer(start: path, count: strlen(path))
+      return ApplicationBundlePolicy.metadata(atPath: Array(bytes))
     }
-    guard descriptor >= 0 else { return nil }
-    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    var metadata = stat()
-    guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG,
-      metadata.st_size <= maximumMetadataBytes
-    else { return nil }
-    var data = Data()
-    while data.count <= maximumMetadataBytes {
-      let remaining = maximumMetadataBytes - data.count + 1
-      guard let chunk = try file.read(upToCount: min(remaining, 64 * 1024)), !chunk.isEmpty else {
-        return data
-      }
-      data.append(chunk)
-    }
-    return nil
   }
 }

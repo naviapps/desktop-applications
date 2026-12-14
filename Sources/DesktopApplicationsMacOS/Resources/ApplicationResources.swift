@@ -100,7 +100,8 @@ public final class ApplicationResources {
   }
 
   private func resource(
-    for identifier: ApplicationIdentifier, variant: String, load: (URL, [String: Any]) -> Resource?
+    for identifier: ApplicationIdentifier, variant: String,
+    load: (URL, [String: String]) -> Resource?
   ) -> Resource? {
     guard let url = dependencies.installedApplicationURL(identifier.value) else {
       invalidate(bundleIdentifier: identifier.value)
@@ -138,10 +139,10 @@ public final class ApplicationResources {
 struct ApplicationResourcesDependencies {
   var runningDisplayNames: (String) -> [String?]
   var installedApplicationURL: (String) -> URL?
-  var displayName: (URL, [String: Any]) -> String?
+  var displayName: (URL, [String: String]) -> String?
   var icon: (URL) -> NSImage?
   var identity: (ApplicationIdentifier, URL, String) -> ApplicationResourceIdentity?
-  var installedInfo: (URL) -> [String: Any] = { _ in [:] }
+  var installedInfo: (URL) -> [String: String] = { _ in [:] }
 
   static func live(workspace: NSWorkspace) -> Self {
     let manager = ApplicationManager(workspace: workspace)
@@ -176,7 +177,7 @@ struct ApplicationResourcesDependencies {
     if !variant.hasPrefix("displayName:") {
       paths.append(resources.appendingPathComponent("Assets.car"))
       let info = ApplicationBundleMetadata.dictionary(plist)
-      if let icon = info["CFBundleIconFile"] as? String, !icon.isEmpty {
+      if let icon = info["CFBundleIconFile"], !icon.isEmpty {
         let name = (icon as NSString).pathExtension.isEmpty ? icon + ".icns" : icon
         paths.append(resources.appendingPathComponent(name))
       }
