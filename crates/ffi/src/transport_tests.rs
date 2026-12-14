@@ -115,7 +115,7 @@ fn application_queries_keep_wire_validation_and_nullable_success() {
                 .contains(message)
         );
     }
-    for operation in [3, 4, 99] {
+    for operation in [3, 4, 10, 11, 12, 13, 14, 15, 99] {
         assert_eq!(
             query_value(operation, b"{}"),
             json!({"error": "Unknown operation"})
@@ -128,34 +128,6 @@ fn application_queries_keep_wire_validation_and_nullable_success() {
     });
     let validated = json!({"expected": snapshot, "actual": snapshot}).to_string();
     assert_eq!(query_value(2, validated.as_bytes()), json!({"value": null}));
-}
-
-#[test]
-fn windows_wire_preserves_native_outcomes_inside_the_value() {
-    let decode = |buffer: Buffer| serde_json::from_slice::<Value>(&buffer.0).unwrap();
-    assert_eq!(
-        decode(process_windows_request(b"{}", |_: Empty| Ok(()))),
-        json!({"value": {"result": null}})
-    );
-    assert_eq!(
-        decode(process_windows_request(b"{}", |_: Empty| Err::<(), _>(
-            native::Error::Unavailable
-        ))),
-        json!({"value": {"failure": "unavailable"}})
-    );
-    assert_eq!(
-        decode(process_windows_request(b"{}", |_: Empty| Err::<(), _>(
-            native::Error::Native(u32::MAX)
-        ))),
-        json!({"value": {"failure": {"native": u32::MAX}}})
-    );
-    let invalid = decode(process_windows_request(
-        br#"{"extra":0}"#,
-        |_: Empty| -> Result<(), native::Error> {
-            panic!("invalid input must not reach the Windows adapter")
-        },
-    ));
-    assert!(invalid["error"].as_str().unwrap().contains("unknown field"));
 }
 
 fn text(bytes: &[u8]) -> ResourceText {

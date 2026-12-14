@@ -1,66 +1,145 @@
-"""Check the Desktop Applications-specific Windows acceptance policy."""
+"""Check the Rust-only Desktop Applications Windows acceptance policy."""
 
+import hashlib
+import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
+from unittest.mock import patch
 
 from distribution import verify_windows as driver
 
+CONTROLLER = "desktop-applications-windows-acceptance.exe"
+TARGET = "desktop-applications-test-target.exe"
+COMMIT = "b" * 40
+FINGERPRINT = "c" * 64
+
+
+def pe_header(machine):
+    dos = b"MZ" + bytes(58) + struct.pack("<I", 64)
+    return dos + b"PE\0\0" + struct.pack("<H", machine)
+
 
 class WindowsAcceptanceTests(unittest.TestCase):
-    def test_checks_both_owned_x64_executables_before_running_lifecycle_fixture(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            candidate = Path(temporary)
-            output = candidate / "fixture-build"
-            release = output / driver.TARGET / "release"
-            target = release / "desktop-applications-test-target.exe"
-            controller = release / "desktop-applications-windows-acceptance.exe"
-            events = Mock()
-            with patch.object(driver.windows, "require_pe_machine", events.verify_pe):
-                evidence = driver.run_desktop_fixture(candidate, events.run)
-
-        self.assertEqual(
-            events.mock_calls,
-            [
-                call.run(
-                    "cargo",
-                    "build",
-                    "--manifest-path",
-                    driver.ROOT / "fixtures/acceptance/windows/Cargo.toml",
-                    "--target",
-                    driver.TARGET,
-                    "--target-dir",
-                    output,
-                    "--release",
-                    "--locked",
-                    "--offline",
-                ),
-                call.verify_pe(target, "x64"),
-                call.verify_pe(controller, "x64"),
-                call.run(controller, target),
-            ],
-        )
-        self.assertEqual(
-            evidence["acceptance"],
-            [
-                "Rust identity/lifecycle",
-                "C ownership",
-                "owned separate-process application lifecycle",
-            ],
-        )
-
-    def test_distribution_command_selects_c_consumer_and_owned_lifecycle_fixture(self):
-        with (
-            patch.object(driver.sys, "platform", "win32"),
-            patch.object(driver, "accept_x64", return_value="arm64") as accept,
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name in (
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "crates/core/Cargo.toml",
+            "crates/windows/Cargo.toml",
+            "fixtures/acceptance/windows/Cargo.toml",
         ):
-            driver.main([])
-
-        accept.assert_called_once_with(
-            driver.ROOT,
-            c_fixture="fixtures/consumers/c/main.c",
-            receipt_name="desktop-applications-windows.json",
-            sdk_fixture=driver.run_desktop_fixture,
-            require_fingerprint=False,
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.rust_source = self.root / "crates/windows/src/lib.rs"
+        self.rust_source.parent.mkdir()
+        self.rust_source.write_text("// original", encoding="utf-8")
+        self.runner_temp = self.root / "runner"
+        self.runner_temp.mkdir()
+        self.environment = {"RUNNER_TEMP": str(self.runner_temp)}
+        self.compiler_environment = self.environment | {
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "old-interpreter"
+        }
+        self.machine = 0x8664
+        self.alter_executable = False
+        self.alter_source = False
+        self.ran_lifecycle = False
+        self.commands = []
+        self.source_inputs = self.enterContext(
+            patch.object(driver, "acceptance_source", return_value=(COMMIT, FINGERPRINT))
         )
+        self.enterContext(patch.object(driver, "support_inputs", return_value={"fixtures": "d"}))
+        self.enterContext(patch.object(driver.platform, "platform", return_value="Windows"))
+        self.enterContext(patch.object(driver.windows, "host_architecture", return_value="arm64"))
+        self.msvc = self.enterContext(
+            patch.object(
+                driver.windows,
+                "native_msvc_environment",
+                return_value=(self.compiler_environment, None),
+            )
+        )
+        self.enterContext(patch("builtins.print"))
+        self.enterContext(patch.object(driver.subprocess, "run", side_effect=self.run_command))
+
+    def run_command(self, command, *, cwd, env, check):
+        self.assertEqual(cwd, self.root)
+        self.assertTrue(check)
+        self.assertNotIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", env)
+        self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
+        if command[0] == "cargo":
+            self.commands.append(command)
+            if command[1] == "build":
+                build = command[command.index("--target-dir") + 1]
+                release = build / driver.TARGET / "release"
+                release.mkdir(parents=True)
+                (release / CONTROLLER).write_bytes(pe_header(self.machine))
+                (release / TARGET).write_bytes(pe_header(0x8664))
+            return
+
+        controller, target = command
+        self.assertEqual(controller.name, CONTROLLER)
+        self.assertEqual(target.name, TARGET)
+        self.ran_lifecycle = True
+        if self.alter_executable:
+            target.write_bytes(b"replaced")
+        if self.alter_source:
+            self.rust_source.write_text("// changed", encoding="utf-8")
+
+    def receipt_paths(self):
+        return list(self.runner_temp.glob("sdk-acceptance/*/desktop-applications-windows.json"))
+
+    def test_checks_rust_workspace_and_records_the_executed_fixture(self):
+        receipt = driver.accept(self.root, self.environment)
+
+        self.assertTrue(self.ran_lifecycle)
+        self.msvc.assert_called_once_with("arm64", self.environment, target_architecture="x64")
+        self.assertEqual(
+            [command[1] for command in self.commands], ["fetch", "clippy", "test", "build"]
+        )
+        for command in self.commands:
+            self.assertIn("--locked", command)
+            self.assertIn(driver.TARGET, command)
+            if command[1] != "fetch":
+                self.assertIn("--offline", command)
+            if command[1] in {"clippy", "test"}:
+                self.assertEqual(
+                    command[command.index("--exclude") + 1], "desktop-applications-ffi"
+                )
+        self.assertEqual(self.receipt_paths(), [receipt])
+        evidence = json.loads(receipt.read_text())
+        checksum = hashlib.sha256(pe_header(0x8664)).hexdigest()
+        self.assertEqual(evidence["source"], COMMIT)
+        self.assertEqual(evidence["workspaceFingerprint"], FINGERPRINT)
+        self.assertEqual(evidence["hostArchitecture"], "arm64")
+        self.assertEqual(evidence["target"], driver.TARGET)
+        self.assertEqual(
+            evidence["rustInputs"]["crates/windows/src/lib.rs"],
+            hashlib.sha256(b"// original").hexdigest(),
+        )
+        self.assertEqual(evidence["desktopExecutables"], {CONTROLLER: checksum, TARGET: checksum})
+        self.assertIn("owned separate-process application lifecycle", evidence["acceptance"])
+
+    def test_wrong_machine_is_rejected_before_execution(self):
+        self.machine = 0xAA64
+        with self.assertRaisesRegex(ValueError, "Expected target-native x64"):
+            driver.accept(self.root, self.environment)
+        self.assertFalse(self.ran_lifecycle)
+        self.assertEqual(self.receipt_paths(), [])
+
+    def test_modified_executable_cannot_publish_a_receipt(self):
+        self.alter_executable = True
+        with self.assertRaisesRegex(ValueError, "fixture executables changed"):
+            driver.accept(self.root, self.environment)
+        self.assertTrue(self.ran_lifecycle)
+        self.assertEqual(self.receipt_paths(), [])
+
+    def test_modified_source_cannot_publish_a_receipt(self):
+        self.alter_source = True
+        with self.assertRaisesRegex(ValueError, "sources or tools changed"):
+            driver.accept(self.root, self.environment)
+        self.assertTrue(self.ran_lifecycle)
+        self.assertEqual(self.receipt_paths(), [])

@@ -15,7 +15,6 @@ name = "desktop-applications-ffi"
 version = "0.1.0"
 dependencies = [
  "desktop-applications",
- "desktop-applications-windows",
  "serde",
  "serde_json",
 ]

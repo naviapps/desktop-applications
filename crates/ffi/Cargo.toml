@@ -22,9 +22,3 @@ crate-type = ["cdylib"]
 desktop-applications.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-desktop-applications-windows.workspace = true
-
-[dev-dependencies]
-desktop-applications-windows.workspace = true

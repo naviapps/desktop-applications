@@ -1,6 +1,7 @@
 # DesktopApplications
 
-Application identity, discovery and lifecycle SDK for Rust, Swift and C.
+Application identity, discovery and lifecycle SDK with Rust interfaces, a native
+Rust Windows adapter, and Swift and C interfaces on macOS.
 
 Rust owns identifier normalization, recorded process validation, lifecycle
 reconciliation and bounded resource-cache decisions. Native adapters own OS
@@ -89,24 +90,15 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 5 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 6 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
 
 `desktop_applications_query` returns an owned result buffer, or a null pointer
 when no result owner can be returned. Null indicates rejected null or oversized
-input, or a caught native panic. It is not a typed application rejection. A
-nonnull result contains either a `value` or an `error` JSON property. Windows
-operation results additionally carry a `result` or `failure` inside `value`.
-
-Use `desktop_applications_observation_start`, `desktop_applications_observation_poll`
-and `desktop_applications_observation_destroy` for Windows lifecycle sampling.
-Start captures an independent baseline and returns an owner or an owned failure
-buffer. Poll returns an owned buffer containing only lifecycle events.
-Windows Rust samplers use `ObservationSampler::sample` for reusable sampling.
-Rust clients can reconcile complete samples through `ApplicationState` and
-filter events with `ApplicationEventSelector`.
+input, or a caught native panic. A nonnull result contains either a `value` or
+an `error` JSON property.
 
 `desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
 before calling `desktop_applications_buffer_free`, and free each nonnull owner
@@ -120,8 +112,8 @@ cache. Rejected inputs or insufficient output capacity leave the cache intact.
 Detach retained values before releasing objects whose destructors may reenter
 the adapter. `desktop_applications_resource_cache_check_load` validates or
 admits a generation and returns its status directly. Cache operations replace
-the ABI 3 JSON cache query. The [C client](fixtures/consumers/c/main.c) exercises
-these contracts on macOS and Windows.
+the ABI 3 JSON cache query. The [macOS C client](fixtures/consumers/c/main.c)
+exercises these contracts.
 
 Rust clients construct a borrowed `ApplicationResourceIdentity` and use
 `ApplicationResourceCache::resolve`, `invalidate` and `check_load`. Ready hits
@@ -152,17 +144,18 @@ explains opening, subscriptions and resource lookup.
 
 ## Windows usage
 
-Rust clients can add `desktop-applications-windows` from the same pinned Git
-revision as `desktop-applications`. The module queries running and foreground
-applications, launches an executable, requests activation or termination, and
-samples lifecycle events. Use a fresh process snapshot before requesting an
-effect. The Windows adapter rechecks the process creation time and application
-identity before acting.
+Add `desktop-applications-windows` from the same pinned Git revision as
+`desktop-applications`. Use `running_applications`, `foreground_application` or
+`application` to obtain a fresh process snapshot. The Windows adapter rechecks
+the process creation time and application identity before activation or termination.
 
-C clients use `desktop_applications.h`, `desktop_applications.dll` and its MSVC
-import library from the same [accepted x64 build](#native-acceptance). The
-[standalone C client](fixtures/consumers/c/main.c) shows buffer, query and
-lifecycle sampler ownership.
+When migrating from the ABI 5 Windows DLL, use the Rust adapter's `launch`,
+`activate` and `terminate` functions for effects. For lifecycle events, capture
+a baseline using `ObservationSampler::sample`, then advance an
+`ApplicationObservation` with subsequent samples. `ApplicationEventSelector`
+filters the events, and the Rust owner manages the lifetime of the baseline and
+sampler. See the [owned Windows fixture](fixtures/acceptance/windows/src/acceptance.rs)
+for an end-to-end example.
 
 ## Development and validation
 
@@ -192,8 +185,8 @@ the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 The [SDK workflow](.github/workflows/check.yml) runs the same Swift tests and
 standalone consumer on macOS 26 and 27. The Windows x64 job runs the Rust
-workspace tests. The distribution workflow runs the owned Win32 lifecycle
-fixture and executes a C client against the verified DLL.
+workspace tests. The Windows distribution workflow builds and runs the owned
+Win32 lifecycle fixture from the locked Rust crates.
 
 ### Focused checks and consumers
 
@@ -218,8 +211,8 @@ Run `mise run check-distribution` on macOS to test the
 
 Maintainers can run distribution checks in SDK Tooling for a reviewed commit on
 `main`. The `[distribution]` section of [`sdk-tooling.toml`](sdk-tooling.toml)
-selects the platform checks. The workflow checks macOS and Windows x64 and
-archives the verified native artifacts with their receipts.
+selects the platform checks. The workflow archives the verified macOS framework
+and the Windows x64 acceptance evidence with their receipts.
 
 ```sh
 gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
@@ -251,25 +244,25 @@ for application lifecycle and opening-cancellation acceptance.
 
 On an owned, isolated Windows x64 or Windows 11 ARM64 worker, use native Python,
 Rust and MSVC with the `x86_64-pc-windows-msvc` Rust target and MSVC libraries.
-Review [`mise.toml`](mise.toml), then install the pinned Python, uv and cbindgen
+Review [`mise.toml`](mise.toml), then install the pinned Python and uv
 from the SDK root.
 
 ```powershell
 mise trust mise.toml
-mise install python uv cargo:cbindgen
+mise install python uv
 mise run --skip-tools sdk-tooling -- python -m distribution.verify_windows
 ```
 
-A pre-provisioned worker with pinned `cbindgen` on PATH can run the same fixture
-through `python -I -B "$tooling/ci/run_sdk_tooling.py" python -m distribution.verify_windows`.
+A pre-provisioned worker can run the same fixture through
+`python -I -B "$tooling/ci/run_sdk_tooling.py" python -m distribution.verify_windows`.
 Set `$tooling` to a checkout of the revision pinned in `sdk-tooling.toml`.
 
-The gate runs Rust workspace tests, executes a C client against the staged x64
-DLL, and exercises application discovery, observation and termination with an
-owned Win32 child. Run it from a clean committed checkout or an exact source
-capture. With an artifact directory configured, `sdk-windows/win-x64` receives
-the accepted Windows build and its receipt. The hosted distribution workflow
-runs this gate on Windows x64.
+The gate runs locked Rust x64 tests and Clippy, then checks application discovery,
+observation and termination with an owned Win32 child. Run it from a clean
+committed checkout or an exact source capture. The resulting
+`desktop-applications-windows-*` directory holds the acceptance receipt and
+fixture evidence in the configured VM Runner artifact directory, the hosted
+runner's `sdk-acceptance` directory, or `.native-build` for a local run.
 
 ### Native artifacts and notices
 
