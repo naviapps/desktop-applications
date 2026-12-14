@@ -60,14 +60,6 @@ impl ApplicationIdentifier {
         self.kind.normalized_value(&self.value)
     }
 
-    fn normalized_spelling(&self) -> &str {
-        self.kind.normalized_spelling(&self.value)
-    }
-
-    fn normalize_spelling(&mut self) {
-        self.trim_to_length(self.normalized_spelling().len());
-    }
-
     fn trim_to_length(&mut self, length: usize) {
         if length != self.value.len() {
             let start = self.value.len() - self.value.trim_start().len();
@@ -299,43 +291,6 @@ impl ApplicationState {
         next: &Self,
         selection: Option<(&[Lifecycle], Option<&ApplicationIdentifier>)>,
     ) -> Result<(Self, Vec<ApplicationEvent>), ValidationError> {
-        let (current, events) = self.reconcile_events(next, selection)?;
-        Ok((
-            Self {
-                applications: current
-                    .into_values()
-                    .map(|app| app.snapshot(false))
-                    .collect(),
-                frontmost: next.frontmost,
-            },
-            events,
-        ))
-    }
-
-    /// Reconcile a new owned sample, retaining its allocations in the normalized state.
-    pub fn reconcile_selected_owned(
-        &self,
-        mut next: Self,
-        selection: Option<(&[Lifecycle], Option<&ApplicationIdentifier>)>,
-    ) -> Result<(Self, Vec<ApplicationEvent>), ValidationError> {
-        let (_, events) = self.reconcile_events(&next, selection)?;
-        next.applications
-            .sort_unstable_by_key(|app| app.identity.process_id);
-        for identifier in next
-            .applications
-            .iter_mut()
-            .filter_map(|app| app.identifier.as_mut())
-        {
-            identifier.normalize_spelling();
-        }
-        Ok((next, events))
-    }
-
-    fn reconcile_events<'a>(
-        &self,
-        next: &'a Self,
-        selection: Option<(&[Lifecycle], Option<&ApplicationIdentifier>)>,
-    ) -> Result<(IndexedApplications<'a>, Vec<ApplicationEvent>), ValidationError> {
         let previous = self.indexed()?;
         let current = next.indexed()?;
         let selector = selection
@@ -348,7 +303,16 @@ impl ApplicationState {
             next.frontmost,
             selector.as_ref(),
         );
-        Ok((current, events))
+        Ok((
+            Self {
+                applications: current
+                    .into_values()
+                    .map(|app| app.snapshot(false))
+                    .collect(),
+                frontmost: next.frontmost,
+            },
+            events,
+        ))
     }
 }
 

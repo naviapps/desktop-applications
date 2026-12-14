@@ -66,23 +66,20 @@ fn verify_admission(
 
 #[test]
 fn query_admission_keeps_result_owners_independent() {
-    let selection_value = json!({"value": []});
-    let selection = verify_admission(
-        |input, length| unsafe { desktop_applications_query(4, input, length) },
-        br#"{"lifecycles":[],"candidates":[]}"#,
-        &selection_value,
-    );
     let identifier = br#"{"kind":"bundle","value":" com.example.app "}"#;
+    let expected = json!({"value": {"kind": "bundle", "value": "com.example.app"}});
+    let exact_limit = verify_admission(
+        |input, length| unsafe { desktop_applications_query(1, input, length) },
+        identifier,
+        &expected,
+    );
     let resource = OwnedBuffer::new(unsafe {
         desktop_applications_query(1, identifier.as_ptr(), identifier.len())
     });
-    assert_ne!(selection.0, resource.0);
-    assert_eq!(selection.json(), selection_value);
-    drop(selection);
-    assert_eq!(
-        resource.json(),
-        json!({"value": {"kind": "bundle", "value": "com.example.app"}})
-    );
+    assert_ne!(exact_limit.0, resource.0);
+    assert_eq!(exact_limit.json(), expected);
+    drop(exact_limit);
+    assert_eq!(resource.json(), expected);
     unsafe {
         assert!(desktop_applications_buffer_data(resource.0, null_mut()).is_null());
         let mut length = 17;
@@ -118,10 +115,12 @@ fn application_queries_keep_wire_validation_and_nullable_success() {
                 .contains(message)
         );
     }
-    assert_eq!(
-        query_value(99, b"{}"),
-        json!({"error": "Unknown operation"})
-    );
+    for operation in [3, 4, 99] {
+        assert_eq!(
+            query_value(operation, b"{}"),
+            json!({"error": "Unknown operation"})
+        );
+    }
 
     let snapshot = json!({
         "identity": {"processId": 40, "startTime": 100},
@@ -342,105 +341,4 @@ fn rejected_typed_cache_views_do_not_mutate_the_cache_or_output() {
         desktop_applications_resource_cache_destroy(null_mut());
         desktop_applications_resource_cache_destroy(cache);
     }
-}
-
-#[test]
-fn reconciliation_preserves_the_complete_sample_and_ordered_events_over_the_abi() {
-    let reconcile = |previous: &Value, current: &Value| {
-        let request = json!({"previous": previous, "current": current}).to_string();
-        query_value(3, request.as_bytes())
-    };
-    let original = json!({
-        "identity": {"processId": 40, "startTime": 100},
-        "identifier": {"kind": "bundle", "value": "com.example.app"},
-        "displayName": "Caf\u{e9}",
-        "terminated": false,
-    });
-    let mut replacement = original.clone();
-    replacement["identity"]["startTime"] = json!(u64::MAX);
-    replacement["displayName"] = json!("Cafe\u{301}");
-    let sample = |application: &Value| json!({"applications": [application], "frontmost": application["identity"]});
-    let previous = sample(&original);
-    let current = sample(&replacement);
-    let mut terminated = original.clone();
-    terminated["terminated"] = json!(true);
-    let result = reconcile(&previous, &current);
-    assert_eq!(
-        result,
-        json!({"value": {"state": current, "events": [
-            {"lifecycle": "deactivated", "application": original},
-            {"lifecycle": "terminated", "application": terminated},
-            {"lifecycle": "launched", "application": replacement},
-            {"lifecycle": "activated", "application": replacement},
-        ]}})
-    );
-    assert_eq!(reconcile(&previous, &current), result);
-    for (identifier, expected) in [
-        (
-            " com.example.app ",
-            json!([
-                {"lifecycle": "terminated", "application": terminated},
-                {"lifecycle": "launched", "application": replacement},
-            ]),
-        ),
-        ("com.example.other", json!([])),
-    ] {
-        let request = json!({
-            "previous": previous,
-            "current": current,
-            "selection": {
-                "lifecycles": ["launched", "terminated"],
-                "identifier": {"kind": "bundle", "value": identifier},
-            }
-        });
-        assert_eq!(
-            query_value(3, request.to_string().as_bytes()),
-            json!({"value": {"state": current, "events": expected}})
-        );
-    }
-    assert_eq!(
-        reconcile(&result["value"]["state"], &current),
-        json!({"value": {"state": current, "events": []}})
-    );
-
-    let mut unavailable = previous.clone();
-    unavailable["applications"][0]["identity"]["startTime"] = json!(0);
-    for (before, after) in [(&unavailable, &current), (&previous, &unavailable)] {
-        assert_eq!(
-            reconcile(before, after),
-            json!({"error": "IdentityUnavailable"})
-        );
-    }
-    let mut padded = current.clone();
-    padded["applications"][0]["identifier"]["value"] = json!(" com.example.app ");
-    let mut selected = json!({
-        "previous": previous,
-        "current": padded,
-        "selection": {
-            "lifecycles": ["activated"],
-            "identifier": {"kind": "bundle", "value": "com.example.app"}
-        }
-    });
-    assert_eq!(
-        query_value(3, selected.to_string().as_bytes()),
-        json!({"value": {"state": current, "events": [
-            {"lifecycle": "activated", "application": replacement}
-        ]}})
-    );
-    selected["selection"]["identifier"]["value"] = json!(" ");
-    assert_eq!(
-        query_value(3, selected.to_string().as_bytes()),
-        json!({"error": "InvalidIdentifier"})
-    );
-    selected["previous"] = unavailable;
-    assert_eq!(
-        query_value(3, selected.to_string().as_bytes()),
-        json!({"error": "IdentityUnavailable"})
-    );
-    let mut stale_foreground = current.clone();
-    stale_foreground["frontmost"] = previous["frontmost"].clone();
-    assert_eq!(
-        reconcile(&previous, &stale_foreground),
-        json!({"error": "TargetChanged"})
-    );
 }

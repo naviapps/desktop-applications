@@ -89,7 +89,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 4 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 5 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -103,10 +103,10 @@ operation results additionally carry a `result` or `failure` inside `value`.
 Use `desktop_applications_observation_start`, `desktop_applications_observation_poll`
 and `desktop_applications_observation_destroy` for Windows lifecycle sampling.
 Start captures an independent baseline and returns an owner or an owned failure
-buffer. Poll returns an owned buffer containing only lifecycle events. These calls
-replace the ABI 2 snapshot operation 16. Portable reconciliation remains operation 3.
-Windows Rust samplers use `ObservationSampler::sample` for reusable sampling;
-`ApplicationEventSelector` now owns its selection and requires no lifetime parameter.
+buffer. Poll returns an owned buffer containing only lifecycle events.
+Windows Rust samplers use `ObservationSampler::sample` for reusable sampling.
+Rust clients can reconcile complete samples through `ApplicationState` and
+filter events with `ApplicationEventSelector`.
 
 `desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
 before calling `desktop_applications_buffer_free`, and free each nonnull owner

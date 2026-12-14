@@ -41,14 +41,6 @@ int main(void) {
         response);
     assert(strcmp(response, "{\"value\":\"targetChanged\"}") == 0);
 
-    const char selection[] =
-        "{\"lifecycles\":[\"terminated\"],\"candidates\":[{\"lifecycle\":\"deactivated\"},"
-        "{\"lifecycle\":\"terminated\"},{\"lifecycle\":\"launched\"},{\"lifecycle\":\"terminated\"}"
-        "]}";
-    copy_response(desktop_applications_query(4, (const uint8_t *)selection, sizeof selection - 1),
-                  response);
-    assert(strcmp(response, "{\"value\":[1,3]}") == 0);
-
     DesktopApplicationsObservationStart rejected = desktop_applications_observation_start(NULL, 0);
     assert(rejected.owner == NULL && rejected.failure == NULL);
     const char invalid_observation[] = "{\"extra\":1}";

@@ -48,5 +48,5 @@ Swift object release happens after the retained-value map has been updated.
 ## Lifecycle notifications
 
 Observe Swift lifecycle notifications with `ApplicationManager.events()` in the
-[macOS adapter](swift-macos.md). Polling adapters can reconcile complete samples
-through the [Rust and C APIs](../README.md#c-ownership-and-failures).
+[macOS adapter](swift-macos.md). Windows C clients can poll through the
+[observation owner](../README.md#c-ownership-and-failures).

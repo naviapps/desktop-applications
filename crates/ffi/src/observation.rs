@@ -2,9 +2,12 @@ use super::{Buffer, dispatch_input, response};
 use std::ptr::null_mut;
 
 #[cfg(windows)]
-use super::{LifecycleSelection, WindowsOutcome, native};
+use super::{WindowsOutcome, native};
 #[cfg(windows)]
-use desktop_applications::{ApplicationEvent, ApplicationEventSelector, ApplicationObservation};
+use desktop_applications::{
+    ApplicationEvent, ApplicationEventSelector, ApplicationIdentifier, ApplicationObservation,
+    Lifecycle,
+};
 #[cfg(windows)]
 use std::{panic::catch_unwind, sync::Mutex};
 
@@ -47,6 +50,13 @@ pub unsafe extern "C" fn desktop_applications_observation_start(
 
 #[cfg(windows)]
 fn start(bytes: &[u8]) -> ObservationStart {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct LifecycleSelection {
+        lifecycles: Vec<Lifecycle>,
+        identifier: Option<ApplicationIdentifier>,
+    }
+
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Request {

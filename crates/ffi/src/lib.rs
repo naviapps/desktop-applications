@@ -1,8 +1,5 @@
 //! Owned JSON results keep foreign ownership and failure handling explicit.
-use desktop_applications::{
-    ApplicationEvent, ApplicationEventSelector, ApplicationIdentifier, ApplicationSnapshot,
-    ApplicationState, Lifecycle,
-};
+use desktop_applications::{ApplicationIdentifier, ApplicationSnapshot};
 #[cfg(any(windows, test))]
 use desktop_applications_windows as native;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -19,7 +16,7 @@ pub struct Buffer(Vec<u8>);
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 4u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 5u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -32,48 +29,6 @@ struct Target {
     expected: ApplicationSnapshot,
     actual: ApplicationSnapshot,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Reconciliation {
-    previous: ApplicationState,
-    current: ApplicationState,
-    selection: Option<LifecycleSelection>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LifecycleSelection {
-    lifecycles: Vec<Lifecycle>,
-    identifier: Option<ApplicationIdentifier>,
-}
-
-impl LifecycleSelection {
-    fn parts(&self) -> (&[Lifecycle], Option<&ApplicationIdentifier>) {
-        (&self.lifecycles, self.identifier.as_ref())
-    }
-}
-
-#[derive(Serialize)]
-struct Reconciled {
-    state: ApplicationState,
-    events: Vec<ApplicationEvent>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EventIdentity {
-    lifecycle: Lifecycle,
-    identifier: Option<ApplicationIdentifier>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EventSelection {
-    lifecycles: Vec<Lifecycle>,
-    identifier: Option<ApplicationIdentifier>,
-    candidates: Vec<EventIdentity>,
-}
-
 fn query(operation: u32, input: &[u8]) -> Buffer {
     match operation {
         1 => process_request(input, |id: ApplicationIdentifier| {
@@ -81,29 +36,6 @@ fn query(operation: u32, input: &[u8]) -> Buffer {
         }),
         2 => process_request(input, |target: Target| {
             Ok(desktop_applications::validate_target(&target.expected, &target.actual).err())
-        }),
-        3 => process_request(input, |change: Reconciliation| {
-            let selection = change.selection.as_ref().map(LifecycleSelection::parts);
-            let (state, events) = change
-                .previous
-                .reconcile_selected_owned(change.current, selection)
-                .map_err(|e| format!("{e:?}"))?;
-            Ok(Reconciled { state, events })
-        }),
-        4 => process_request(input, |input: EventSelection| {
-            let selector =
-                ApplicationEventSelector::new(&input.lifecycles, input.identifier.as_ref())
-                    .map_err(|error| format!("{error:?}"))?;
-            Ok(input
-                .candidates
-                .iter()
-                .enumerate()
-                .filter_map(|(index, item)| {
-                    selector
-                        .matches(item.lifecycle, item.identifier.as_ref())
-                        .then_some(index)
-                })
-                .collect::<Vec<_>>())
         }),
         10..=15 => windows_query(operation, input),
         _ => response::<()>(Err("Unknown operation".into())),
@@ -230,10 +162,8 @@ unsafe fn dispatch_input<T: Default>(
         .unwrap_or_default()
 }
 
-/// Operations: identifier normalization (1), recorded-target validation (2),
-/// lifecycle reconciliation (3), matching lifecycle event indices (4).
-/// Operation 4 accepts lifecycles, an optional identifier and ordered candidates
-/// with lifecycle and optional identifier. Windows operations: running apps (10),
+/// Operations: identifier normalization (1) and recorded-target validation (2).
+/// Windows operations: running apps (10),
 /// foreground app (11), process query (12), executable launch (13), activation
 /// (14) and termination (15). Use the observation owner for lifecycle polling.
 ///
