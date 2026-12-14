@@ -22,39 +22,4 @@ final class ApplicationEventTests: XCTestCase {
     XCTAssertNotEqual(event, otherLifecycle)
     XCTAssertEqual(Set([event, equalEvent, otherApplication, otherLifecycle]).count, 3)
   }
-
-  func testReconciliationDecodesStateAndLifecycleEvents() throws {
-    let original = ApplicationSnapshot(
-      processIdentifier: 40, bundleIdentifier: "com.example.app", displayName: "Caf\u{e9}",
-      startTime: 100)
-    let replacement = ApplicationSnapshot(
-      processIdentifier: 40, bundleIdentifier: "com.example.app", displayName: "Cafe\u{301}",
-      startTime: 101)
-    var applications = [original]
-    let previous = ApplicationState(applications: applications, frontmost: original.identity)
-    let current = ApplicationState(applications: [replacement], frontmost: replacement.identity)
-    applications[0] = replacement
-    XCTAssertEqual(previous.applications, [original])
-    let result = try previous.reconcile(current)
-
-    XCTAssertEqual(Set([result.state, current]).count, 1)
-    let terminated = try XCTUnwrap(result.events.first { $0.lifecycle == .terminated })
-    XCTAssertEqual(
-      terminated.application,
-      ApplicationSnapshot(
-        identity: original.identity, identifier: original.identifier,
-        displayName: original.displayName,
-        isTerminated: true))
-  }
-
-  func testReconciliationPropagatesNativeRejection() {
-    let sample = ApplicationState(
-      applications: [ApplicationSnapshot(processIdentifier: 40)], frontmost: nil)
-
-    XCTAssertThrowsError(try ApplicationState.empty.reconcile(sample)) { error in
-      guard case DesktopApplicationsError.invalidInput("IdentityUnavailable") = error else {
-        return XCTFail("Unexpected reconciliation error: \(error)")
-      }
-    }
-  }
 }

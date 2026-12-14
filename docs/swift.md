@@ -1,6 +1,6 @@
 # Swift application values and caches
 
-Shared application identity, process validation and lifecycle reconciliation backed by Rust.
+Shared application identity, process validation and resource cache policy backed by Rust.
 
 A lookup identifier describes an application in an OS namespace. A process identity
 adds an opaque creation token so a reused PID cannot authorize a recorded request.
@@ -45,11 +45,8 @@ and never transfer images or handles into Rust. Reentrant invalidation cannot
 restore an obsolete value. The cache is synchronous and executor-confined in Swift;
 Swift object release happens after the retained-value map has been updated.
 
-## Lifecycle and request results
+## Lifecycle notifications
 
-Polling adapters supply two complete application samples to
-`ApplicationState.reconcile(_:)` to derive ordered lifecycle changes. Use the
-returned state as the baseline for the next sample. To start observing without
-reporting already running applications as launches, capture a baseline before
-the first interval. A sample with duplicate process IDs, unavailable creation
-tokens or a frontmost identity absent from its application list is rejected.
+Observe Swift lifecycle notifications with `ApplicationManager.events()` in the
+[macOS adapter](swift-macos.md). Polling adapters can reconcile complete samples
+through the [Rust and C APIs](../README.md#c-ownership-and-failures).

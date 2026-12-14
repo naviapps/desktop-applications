@@ -24,7 +24,6 @@ struct DesktopApplicationsConsumer {
     requireHashableSendable(ApplicationOperationError.self)
     requireHashableSendable(ApplicationLaunchError.self)
     requireHashableSendable(ApplicationTerminationMode.self)
-    requireHashableSendable(ApplicationReconciliation.self)
 
     try verifyNamedInstallationLookup()
     let identifier = try ApplicationIdentifier(kind: .bundle, value: " com.example.consumer ")
@@ -66,18 +65,10 @@ struct DesktopApplicationsConsumer {
     let rejected = try recorded.validationError(against: replacement)
     try require(rejected == .targetChanged, "Reused synthetic process identity was accepted")
 
-    let current = ApplicationState(applications: [replacement], frontmost: replacement.identity)
-    let reconciled = try ApplicationState.empty.reconcile(current)
-    try require(
-      reconciled.state == current && reconciled.events.map(\.lifecycle) == [.launched, .activated],
-      "Packaged lifecycle reconciliation failed")
     let newSpelling = ApplicationSnapshot(
       identity: replacement.identity, identifier: identifier, displayName: "Cafe\u{301}")
-    let next = ApplicationState(applications: [newSpelling], frontmost: newSpelling.identity)
-    let change = try reconciled.state.reconcile(next)
     try require(
-      change.state == next && change.state != current && change.events.isEmpty,
-      "Packaged reconciliation lost a display-name spelling change or emitted a lifecycle event")
+      replacement != newSpelling, "Snapshot equality lost the recorded display-name spelling")
 
     print("Standalone DesktopApplications and DesktopApplicationsMacOS acceptance passed.")
   }
