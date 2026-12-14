@@ -36,9 +36,9 @@ struct ApplicationManagerDependencies {
     .defaultExecutableFileExists
   private(set) var applicationBundleInfo: @MainActor @Sendable (URL) -> ApplicationBundleInfo? =
     Self.defaultApplicationBundleInfo
-  private(set) var eventSource: @MainActor @Sendable (NSWorkspace) -> any ApplicationEventSource = {
-    _ in InertApplicationEventSource()
-  }
+  private(set) var eventNotificationCenter:
+    @MainActor @Sendable (NSWorkspace) -> NotificationCenter? =
+      { _ in nil }
 
   static func live() -> Self {
     Self(
@@ -66,9 +66,7 @@ struct ApplicationManagerDependencies {
           completion(application != nil && error == nil)
         }
       },
-      eventSource: { workspace in
-        WorkspaceApplicationEventSource(workspace: workspace)
-      }
+      eventNotificationCenter: { $0.notificationCenter }
     )
   }
 

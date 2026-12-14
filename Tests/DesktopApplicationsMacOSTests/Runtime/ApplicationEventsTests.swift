@@ -6,32 +6,29 @@ import XCTest
 
 @MainActor
 final class ApplicationEventsTests: XCTestCase {
-  func testApplicationEventsYieldsLifecycleAndApplication() async {
-    let eventSource = TestApplicationEventSource()
-    let application = applicationRuntimeEventSnapshot()
-    let runtime = applicationRuntime(eventSource: eventSource)
-    let stream = runtime.events()
-    let task = Task { () -> [ApplicationEvent] in
-      var values: [ApplicationEvent] = []
-      for await value in stream {
-        values.append(value)
-        if values.count == ApplicationEvent.Lifecycle.allCases.count {
-          return values
-        }
-      }
-      return values
+  func testApplicationEventsYieldsEveryLifecycleAndSnapshotByDefault() async {
+    let lifecycles = ApplicationEvent.Lifecycle.allCases
+    let removed = expectation(description: "Workspace observers removed")
+    removed.expectedFulfillmentCount = lifecycles.count
+    removed.assertForOverFulfill = true
+    let center = TestApplicationEventNotificationCenter(observerRemoved: { removed.fulfill() })
+    let application = NSRunningApplication.current
+    let snapshot = ApplicationSnapshot(runningApplication: application)
+    let stream = applicationRuntime(notificationCenter: center).events()
+    XCTAssertEqual(center.observerCount, lifecycles.count)
+
+    for lifecycle in lifecycles {
+      center.post(
+        name: lifecycle.notificationName, object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: application])
     }
 
-    for lifecycle in ApplicationEvent.Lifecycle.allCases {
-      eventSource.emit(lifecycle, snapshot: application)
-    }
-
-    let results = await task.value
+    let events = await bufferedValues(
+      from: stream, count: lifecycles.count, description: "All lifecycles",
+      removedObservers: [removed])
     XCTAssertEqual(
-      results.map(\.lifecycle), ApplicationEvent.Lifecycle.allCases)
-    for result in results {
-      XCTAssertEqual(result.application, application)
-    }
+      events, lifecycles.map { ApplicationEvent(lifecycle: $0, application: snapshot) })
+    XCTAssertEqual(center.observerCount, 0)
   }
 
   func testFilteredLifecycleEventsBufferOnlySelectedWorkspaceNotifications() async {
@@ -103,21 +100,6 @@ final class ApplicationEventsTests: XCTestCase {
       await fulfillment(of: [finished, removed], timeout: 1)
       XCTAssertNil(result, lifecycle.rawValue)
       XCTAssertEqual(center.observerCount, 0, lifecycle.rawValue)
-    }
-  }
-
-  func testApplicationEventsStopsAfterCancellation() async {
-    let eventSource = TestApplicationEventSource()
-    let application = applicationRuntimeEventSnapshot()
-    let runtime = applicationRuntime(eventSource: eventSource)
-    let task = firstValueTask(from: runtime.events())
-
-    task.cancel()
-    let result = await task.value
-    XCTAssertNil(result)
-
-    for lifecycle in ApplicationEvent.Lifecycle.allCases {
-      eventSource.emit(lifecycle, snapshot: application)
     }
   }
 

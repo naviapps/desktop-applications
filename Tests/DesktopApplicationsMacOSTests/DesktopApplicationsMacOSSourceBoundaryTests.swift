@@ -14,18 +14,10 @@ final class DesktopApplicationsMacOSSourceBoundaryTests: XCTestCase {
 
   func testAppKitSupportTypesStayInternal() throws {
     let sourceText = try packageSourceFilesText(relativeRoot: "Sources/DesktopApplicationsMacOS")
-    let internalSupportTypes = [
-      "ApplicationManagerDependencies",
-      "ApplicationEventSource",
-      "WorkspaceApplicationEventSource",
-    ]
-
-    for internalSupportType in internalSupportTypes {
-      XCTAssertFalse(
-        containsPublicTypeDeclaration(named: internalSupportType, in: sourceText),
-        "\(internalSupportType) is an AppKit implementation detail and should stay out of the public API."
-      )
-    }
+    XCTAssertFalse(
+      containsPublicTypeDeclaration(named: "ApplicationManagerDependencies", in: sourceText),
+      "ApplicationManager dependencies are an AppKit implementation detail."
+    )
   }
 
   private func containsPublicTypeDeclaration(named typeName: String, in source: String) -> Bool {
