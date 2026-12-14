@@ -6,11 +6,13 @@ The manager is main-actor isolated and owns native application resources. Hosts
 choose application filtering, permission UX, persistence and product behavior. Window geometry and placement are
 provided by WindowManagement; URLs, folders and action plans belong to DesktopActions.
 
-Snapshot control rechecks creation metadata and the recorded identifier. For PID
-control with an expected bundle identifier, surrounding whitespace is trimmed from
-the expected value and the remaining spelling must match the running application
-exactly. Accepted requests do not guarantee foreground activation, termination or
-saved documents.
+Select a snapshot from `runningApplication(processIdentifier:)`,
+`runningApplications(bundleIdentifier:)` or another query before calling
+`activateApplication(_:)`, `hideApplication(_:)` or `terminateApplication(_:)`.
+Snapshot control rechecks process creation metadata and the recorded identifier.
+To activate the host itself, use `activateCurrentApplication()`. The result
+reports whether AppKit accepted the request. The system and target app determine
+the resulting foreground activation, termination and document saving.
 
 Use `RunningApplicationInstance.capture(processIdentifier:)` when another native
 resource is associated with a process and the host needs to recheck the same

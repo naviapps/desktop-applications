@@ -13,10 +13,11 @@ final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
     let opening = try await manager.openRegisteredApplication(
       bundleIdentifier: " ", configuration: .init())
     XCTAssertEqual(opening, .failed(.invalidBundleIdentifier))
+    let invalid = ApplicationSnapshot(processIdentifier: -1)
     XCTAssertEqual(
-      manager.activateApplication(processIdentifier: -1), .failed(.invalidProcessIdentifier))
+      manager.activateApplication(invalid), .failed(.invalidProcessIdentifier))
     XCTAssertEqual(
-      manager.terminateApplication(processIdentifier: -1), .failed(.invalidProcessIdentifier))
+      manager.terminateApplication(invalid), .failed(.invalidProcessIdentifier))
     let current = manager.currentApplication()
     if let current {
       XCTAssertEqual(current.processIdentifier, ProcessInfo.processInfo.processIdentifier)

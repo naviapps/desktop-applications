@@ -49,36 +49,7 @@ extension ApplicationManager {
   }
 
   func runningApplication(
-    matchingProcessIdentifier processIdentifier: pid_t,
-    expectedBundleIdentifier: String
-  ) -> RunningApplicationLookup {
-    guard let expected = try? ApplicationIdentifier(kind: .bundle, value: expectedBundleIdentifier)
-    else {
-      return .failure(.invalidBundleIdentifier)
-    }
-    switch runningApplication(matchingProcessIdentifier: processIdentifier) {
-    case .failure(let error):
-      return .failure(error)
-    case .success(let application):
-      let snapshot = ApplicationSnapshot(runningApplication: application)
-      guard let identifier = snapshot.identifier else {
-        return .failure(.applicationBundleIdentifierUnavailable)
-      }
-      guard identifier == expected else {
-        return .failure(.applicationBundleIdentifierMismatch)
-      }
-      return runningApplication(matching: snapshot, identifierValidated: true)
-    }
-  }
-
-  func runningApplication(
     matching snapshot: ApplicationSnapshot
-  ) -> RunningApplicationLookup {
-    runningApplication(matching: snapshot, identifierValidated: false)
-  }
-
-  private func runningApplication(
-    matching snapshot: ApplicationSnapshot, identifierValidated: Bool
   ) -> RunningApplicationLookup {
     guard snapshot.processIdentifier > 0 else {
       return .failure(.invalidProcessIdentifier)
@@ -86,7 +57,7 @@ extension ApplicationManager {
     guard !snapshot.isTerminated else {
       return .failure(.applicationTerminated)
     }
-    if !identifierValidated, let identifier = snapshot.bundleIdentifier,
+    if let identifier = snapshot.bundleIdentifier,
       ApplicationBundleIdentifierInput.trimmedNonEmpty(identifier) == nil
     {
       return .failure(.invalidBundleIdentifier)
@@ -111,20 +82,6 @@ extension ApplicationManager {
       }
     } catch {
       return .failure(.processIdentityUnavailable)
-    }
-    return .success(application)
-  }
-
-  func runningApplication(
-    matchingBundleIdentifier bundleIdentifier: String
-  ) -> RunningApplicationLookup {
-    guard let bundleIdentifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
-    else {
-      return .failure(.invalidBundleIdentifier)
-    }
-    guard let application = runningApplications(matchingBundleIdentifier: bundleIdentifier).first
-    else {
-      return .failure(.applicationNotFound)
     }
     return .success(application)
   }
