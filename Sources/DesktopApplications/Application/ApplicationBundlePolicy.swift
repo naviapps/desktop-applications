@@ -46,11 +46,31 @@ package enum ApplicationBundlePolicy {
     return try? NativeCore.query(5, Request(candidates: candidates))
   }
 
-  package static func metadata(atPath path: [UInt8]) -> [String: String] {
+  package static func metadata(atPath path: [UInt8], installed: Bool) -> [String: String] {
     struct Request: Encodable {
       let kind = "metadata"
       let path: [UInt8]
+      let installed: Bool
     }
-    return (try? NativeCore.query(5, Request(path: path))) ?? [:]
+    return (try? NativeCore.query(5, Request(path: path, installed: installed))) ?? [:]
+  }
+
+  package struct ResourceProbe: Decodable, Sendable {
+    package let revision: String
+    package let info: [String: String]?
+
+    package init(revision: String, info: [String: String]? = nil) {
+      self.revision = revision
+      self.info = info
+    }
+  }
+
+  package static func resourceProbe(atPath path: [UInt8], includeIcon: Bool) -> ResourceProbe? {
+    struct Request: Encodable {
+      let kind = "resourceProbe"
+      let path: [UInt8]
+      let includeIcon: Bool
+    }
+    return try? NativeCore.query(5, Request(path: path, includeIcon: includeIcon))
   }
 }

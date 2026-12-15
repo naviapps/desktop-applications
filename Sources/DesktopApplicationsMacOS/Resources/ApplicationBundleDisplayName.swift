@@ -33,25 +33,29 @@ public enum ApplicationBundleDisplayName {
 }
 
 enum ApplicationBundleMetadata {
-  static func infoPlistURL(for applicationURL: URL) -> URL {
-    let contents = applicationURL.appendingPathComponent("Contents", isDirectory: true)
-    // Foundation gives the macOS-specific file precedence in this bundle layout.
-    let platformPlist = contents.appendingPathComponent("Info-macos.plist")
-    return FileManager.default.fileExists(atPath: platformPlist.path)
-      ? platformPlist : contents.appendingPathComponent("Info.plist")
-  }
-
   // Foundation caches Bundle metadata. Read the current installation directly.
   static func installedInfo(at applicationURL: URL) -> [String: String] {
-    dictionary(infoPlistURL(for: applicationURL))
+    guard let path = filePath(applicationURL) else { return [:] }
+    return ApplicationBundlePolicy.metadata(atPath: path, installed: true)
   }
 
   static func dictionary(_ url: URL?) -> [String: String] {
-    guard let url, url.isFileURL else { return [:] }
+    guard let url, let path = filePath(url) else { return [:] }
+    return ApplicationBundlePolicy.metadata(atPath: path, installed: false)
+  }
+
+  static func resourceProbe(at url: URL, includeIcon: Bool) -> ApplicationBundlePolicy
+    .ResourceProbe?
+  {
+    guard let path = filePath(url) else { return nil }
+    return ApplicationBundlePolicy.resourceProbe(atPath: path, includeIcon: includeIcon)
+  }
+
+  private static func filePath(_ url: URL) -> [UInt8]? {
+    guard url.isFileURL else { return nil }
     return url.withUnsafeFileSystemRepresentation { path in
-      guard let path else { return [:] }
-      let bytes = UnsafeRawBufferPointer(start: path, count: strlen(path))
-      return ApplicationBundlePolicy.metadata(atPath: Array(bytes))
+      guard let path else { return nil }
+      return Array(UnsafeRawBufferPointer(start: path, count: strlen(path)))
     }
   }
 }

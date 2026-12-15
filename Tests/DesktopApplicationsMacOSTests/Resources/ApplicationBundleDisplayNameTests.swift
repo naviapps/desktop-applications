@@ -59,7 +59,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       dependencies: ApplicationResourcesDependencies(
         runningDisplayNames: { _ in ["Running Copy"] }, installedApplicationURL: { _ in url },
         displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
-        identity: { _, _, _ in nil }))
+        resourceProbe: { _, _ in nil }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Running Copy")
     XCTAssertEqual(
       ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url),

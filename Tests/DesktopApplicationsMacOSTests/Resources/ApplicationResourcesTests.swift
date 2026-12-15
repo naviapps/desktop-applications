@@ -19,10 +19,7 @@ final class ApplicationResourcesTests: XCTestCase {
           return "Revision \(loads)"
         },
         icon: { _ in nil },
-        identity: { identifier, url, variant in
-          ApplicationResourceIdentity(
-            identifier: identifier, location: url.path, revision: "1", variant: variant)
-        }))
+        resourceProbe: { _, _ in .init(revision: "1") }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: first), "Revision 1")
     XCTAssertEqual(resources.displayName(forBundleIdentifier: second), "Revision 2")
 
@@ -54,10 +51,7 @@ final class ApplicationResourcesTests: XCTestCase {
           loads += 1
           return image
         },
-        identity: { identifier, url, variant in
-          ApplicationResourceIdentity(
-            identifier: identifier, location: url.path, revision: revision, variant: variant)
-        }))
+        resourceProbe: { _, _ in .init(revision: revision) }))
     XCTAssertTrue(resources.icon(forBundleIdentifier: "com.example.app") === image)
     XCTAssertTrue(resources.icon(forBundleIdentifier: "com.example.app") === image)
     XCTAssertEqual(loads, 1)
@@ -95,10 +89,7 @@ final class ApplicationResourcesTests: XCTestCase {
           return installed
         },
         displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
-        identity: { identifier, url, variant in
-          ApplicationResourceIdentity(
-            identifier: identifier, location: url.path, revision: "1", variant: variant)
-        }))
+        resourceProbe: { _, _ in .init(revision: "1") }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: " \(canonical)\n"), firstName)
     running = ["Renamed Running Copy"]
     XCTAssertEqual(resources.displayName(forBundleIdentifier: canonical), "Renamed Running Copy")
@@ -123,10 +114,7 @@ final class ApplicationResourcesTests: XCTestCase {
           loads += 1
           return loads == 1 ? nil : NSImage(size: NSSize(width: 16, height: 16))
         },
-        identity: { identifier, url, variant in
-          ApplicationResourceIdentity(
-            identifier: identifier, location: url.path, revision: "1", variant: variant)
-        }))
+        resourceProbe: { _, _ in .init(revision: "1") }))
     XCTAssertNil(resources.icon(forBundleIdentifier: "com.example.app"))
     XCTAssertNotNil(resources.icon(forBundleIdentifier: "com.example.app"))
     XCTAssertEqual(loads, 2)
@@ -181,11 +169,18 @@ final class ApplicationResourcesTests: XCTestCase {
     dependencies.installedApplicationURL = { _ in application }
     dependencies.runningDisplayNames = { _ in [runningName] }
     dependencies.icon = { _ in icon }
+    let loadInfo = dependencies.installedInfo
+    var nameMetadataLoads = 0
+    dependencies.installedInfo = { url in
+      nameMetadataLoads += 1
+      return loadInfo(url)
+    }
     let resources = ApplicationResources(dependencies: dependencies)
 
     try install(original, name: "Original App", time: 1_000)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: original), "Original App")
     XCTAssertTrue(resources.icon(forBundleIdentifier: original) === originalIcon)
+    XCTAssertEqual(nameMetadataLoads, 1)
 
     try install("com.example.resources.b", name: "Replacement App", time: 2_000)
     icon = replacementIcon
@@ -195,6 +190,7 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertNil(
       resources.icon(forBundleIdentifier: original),
       "A stale registration must not display the replacement application's icon.")
+    XCTAssertEqual(nameMetadataLoads, 2)
     runningName = "Running Original"
     XCTAssertEqual(resources.displayName(forBundleIdentifier: original), runningName)
     runningName = nil
@@ -203,6 +199,7 @@ final class ApplicationResourcesTests: XCTestCase {
     icon = restoredIcon
     XCTAssertEqual(resources.displayName(forBundleIdentifier: original), "Restored App")
     XCTAssertTrue(resources.icon(forBundleIdentifier: original) === restoredIcon)
+    XCTAssertEqual(nameMetadataLoads, 3)
   }
 
   func testUncacheableInstalledResourcesRejectMismatchButKeepUnavailableMetadataFallback() throws {
@@ -215,7 +212,7 @@ final class ApplicationResourcesTests: XCTestCase {
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
     dependencies.installedApplicationURL = { _ in application }
     dependencies.runningDisplayNames = { _ in [] }
-    dependencies.identity = { _, _, _ in nil }
+    dependencies.resourceProbe = { _, _ in nil }
     var iconLoads = 0
     dependencies.icon = { _ in
       iconLoads += 1
@@ -319,10 +316,8 @@ final class ApplicationResourcesTests: XCTestCase {
           loads += 1
           return NSImage()
         },
-        identity: { identifier, url, variant in
-          ApplicationResourceIdentity(
-            identifier: identifier, location: url.path, revision: "1", variant: variant)
-        }), workspaceNotificationCenter: workspace, localeNotificationCenter: locale)
+        resourceProbe: { _, _ in .init(revision: "1") }), workspaceNotificationCenter: workspace,
+      localeNotificationCenter: locale)
     weak let released = resources
     XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
     XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
@@ -386,9 +381,10 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertEqual(bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String, "First.icns")
     let identifier = try ApplicationIdentifier(kind: .bundle, value: "com.example.app")
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
-    XCTAssertNotNil(dependencies.identity(identifier, root, "icon"))
-    try writeInfo(icon: "Other.icns")
-    let updated = try XCTUnwrap(dependencies.identity(identifier, root, "icon"))
+    XCTAssertNotNil(dependencies.resourceProbe(root, true))
+    try writeInfo(icon: "/Other")
+    let updated = try XCTUnwrap(dependencies.resourceProbe(root, true))
+    XCTAssertEqual(updated.info?["CFBundleIconFile"], "/Other")
     dependencies.runningDisplayNames = { _ in [] }
     dependencies.installedApplicationURL = { _ in root }
     let loadDisplayName = dependencies.displayName
@@ -401,13 +397,13 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier.value), "Fixture Name")
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSince1970: 1001)], ofItemAtPath: other.path)
-    let changed = try XCTUnwrap(dependencies.identity(identifier, root, "icon"))
+    let changed = try XCTUnwrap(dependencies.resourceProbe(root, true))
     XCTAssertNotEqual(updated.revision, changed.revision)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier.value), "Fixture Name")
     XCTAssertEqual(nameLoads, 1)
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSince1970: 1001)], ofItemAtPath: assets.path)
-    let assetChanged = try XCTUnwrap(dependencies.identity(identifier, root, "icon"))
+    let assetChanged = try XCTUnwrap(dependencies.resourceProbe(root, true))
     XCTAssertNotEqual(changed.revision, assetChanged.revision)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier.value), "Fixture Name")
     XCTAssertEqual(nameLoads, 1)

@@ -118,12 +118,12 @@ location is read afresh. The Rust reader shared by launch validation and install
 resources reads property-list metadata and localized strings from regular files
 up to 4 MiB per file. Unavailable metadata falls back to the remaining name sources.
 
-The AppKit adapter resolves the registered URL on every lookup and samples bundle,
-plist and localized-name file metadata. Installed resource lookup uses
+The AppKit adapter resolves the registered URL on every lookup. Rust samples
+bundle, plist and localized-name file metadata. Installed resource lookup uses
 `Contents/Info-macos.plist` when present and `Contents/Info.plist` otherwise.
-Icon lookups also sample declared icon/asset metadata. The adapter observes
-launch, termination and locale changes. Installed
-names read fresh plist bytes on a cache miss because Foundation caches bundle
+Icon lookups use one plist read for the declared icon path and identifier check.
+The adapter observes launch, termination and locale changes. Installed names
+read fresh plist bytes on a cache miss because Foundation caches bundle
 dictionaries. Call `invalidate(bundleIdentifier:)` after
 external edits not reflected in that metadata; omit the identifier to clear all
 resources. An invalid identifier leaves cached resources intact. Icon variants

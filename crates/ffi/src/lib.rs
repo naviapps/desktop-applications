@@ -17,7 +17,7 @@ pub struct Buffer(Vec<u8>);
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 8u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 9u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -46,6 +46,14 @@ enum BundleQuery {
     #[cfg(target_os = "macos")]
     Metadata {
         path: Vec<u8>,
+        #[serde(default)]
+        installed: bool,
+    },
+    #[cfg(target_os = "macos")]
+    ResourceProbe {
+        path: Vec<u8>,
+        #[serde(rename = "includeIcon")]
+        include_icon: bool,
     },
 }
 
@@ -57,6 +65,8 @@ enum BundleReply {
     DisplayName(Option<String>),
     #[cfg(target_os = "macos")]
     Metadata(bundle_metadata::Metadata),
+    #[cfg(target_os = "macos")]
+    ResourceProbe(Option<bundle_metadata::ResourceProbe>),
 }
 
 impl BundleQuery {
@@ -70,7 +80,13 @@ impl BundleQuery {
                 BundleReply::DisplayName(select_display_name(candidates))
             }
             #[cfg(target_os = "macos")]
-            Self::Metadata { path } => BundleReply::Metadata(bundle_metadata::read(&path)),
+            Self::Metadata { path, installed } => {
+                BundleReply::Metadata(bundle_metadata::lookup(&path, installed))
+            }
+            #[cfg(target_os = "macos")]
+            Self::ResourceProbe { path, include_icon } => {
+                BundleReply::ResourceProbe(bundle_metadata::resource_probe(&path, include_icon))
+            }
         }
     }
 }
@@ -114,7 +130,7 @@ fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
 }
 
 /// Operations: identifier normalization (1), recorded-target validation (2),
-/// and bundle launch, fresh metadata, and display name queries (5).
+/// and bundle launch, fresh metadata, installed resources, and display name queries (5).
 ///
 /// Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 /// or `error`. Null indicates null/oversized input or a caught panic.
