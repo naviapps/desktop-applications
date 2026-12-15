@@ -1,3 +1,7 @@
+import CDesktopApplications
+import Darwin
+import Foundation
+
 package enum ApplicationBundlePolicy {
   package struct LaunchPlan: Decodable, Sendable {
     package enum Kind: String, Decodable, Sendable {
@@ -53,6 +57,25 @@ package enum ApplicationBundlePolicy {
       let installed: Bool
     }
     return (try? NativeCore.query(5, Request(path: path, installed: installed))) ?? [:]
+  }
+
+  package static func canOpenBundle(_ url: URL, expectedIdentifier: String?) -> Bool {
+    guard url.isFileURL, desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION
+    else { return false }
+    return url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return false }
+      let bytes = UnsafeRawPointer(path).assumingMemoryBound(to: UInt8.self)
+      let length = strlen(path)
+      guard let expectedIdentifier else {
+        return desktop_applications_bundle_can_open(bytes, length, nil) == 1
+      }
+      var identifier = expectedIdentifier
+      return identifier.withUTF8 { text in
+        var expected = DesktopApplicationsResourceText(
+          data: text.baseAddress, length: text.count)
+        return desktop_applications_bundle_can_open(bytes, length, &expected) == 1
+      }
+    }
   }
 
   package struct ResourceProbe: Decodable, Sendable {

@@ -1,13 +1,14 @@
 //! Bounded macOS bundle metadata reads that bypass the NSBundle cache.
 
-use objc2::rc::autoreleasepool;
+use objc2::{rc::autoreleasepool, runtime::Bool};
 use objc2_foundation::{
-    NSData, NSDictionary, NSPropertyListMutabilityOptions, NSPropertyListSerialization, NSString,
+    NSBundle, NSData, NSDictionary, NSFileManager, NSPropertyListMutabilityOptions,
+    NSPropertyListSerialization, NSString, NSURL,
 };
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
-    ffi::OsStr,
+    ffi::{CStr, OsStr},
     fs::{self, OpenOptions},
     io::Read,
     os::unix::{
@@ -15,6 +16,7 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
+    ptr::NonNull,
 };
 
 const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
@@ -36,10 +38,63 @@ pub(super) struct ResourceProbe {
 pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
     let path = Path::new(OsStr::from_bytes(path));
     if installed {
-        read(&info_plist(path))
+        metadata(&info_plist(path))
     } else {
-        read(path)
+        metadata(path)
     }
+}
+
+pub(super) fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
+    autoreleasepool(|_| {
+        let directory = Path::new(OsStr::from_bytes(path.to_bytes()));
+        if !directory.is_absolute() {
+            return false;
+        }
+        if let Some(expected) = expected_identifier {
+            // The identifier must come from fresh bytes, before consulting NSBundle's cache.
+            let matches = read(&info_plist(directory), |plist| {
+                let expected = NSString::from_str(expected).precomposedStringWithCanonicalMapping();
+                string(plist, "CFBundleIdentifier").is_some_and(|identifier| {
+                    identifier
+                        .precomposedStringWithCanonicalMapping()
+                        .isEqualToString(&expected)
+                })
+            });
+            if matches != Some(true) {
+                return false;
+            }
+        }
+        // SAFETY: path is a nonnull C string that remains valid for the call.
+        let url = unsafe {
+            NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
+                NonNull::new(path.as_ptr().cast_mut()).expect("a C string is nonnull"),
+                true,
+                None,
+            )
+        };
+        let Some(bundle) = NSBundle::bundleWithURL(&url) else {
+            return false;
+        };
+        if !bundle
+            .objectForInfoDictionaryKey(&NSString::from_str("CFBundlePackageType"))
+            .and_then(|value| value.downcast::<NSString>().ok())
+            .is_some_and(|value| value.isEqualToString(&NSString::from_str("APPL")))
+        {
+            return false;
+        }
+        let Some(executable) = bundle.executableURL().filter(|url| url.isFileURL()) else {
+            return false;
+        };
+        let Some(path) = executable.path() else {
+            return false;
+        };
+        let files = NSFileManager::defaultManager();
+        let mut is_directory = Bool::NO;
+        // SAFETY: is_directory remains writable throughout the call.
+        (unsafe { files.fileExistsAtPath_isDirectory(&path, &mut is_directory) })
+            && !is_directory.as_bool()
+            && files.isExecutableFileAtPath(&path)
+    })
 }
 
 fn info_plist(bundle: &Path) -> PathBuf {
@@ -102,7 +157,7 @@ pub(super) fn resource_probe(path: &[u8], include_icon: bool) -> Option<Resource
 
     let plist = info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
-    let info = include_icon.then(|| read(&plist));
+    let info = include_icon.then(|| metadata(&plist));
     if let Some(info) = &info {
         // Do not cache a read under a replacement file's revision.
         if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
@@ -126,20 +181,35 @@ pub(super) fn resource_probe(path: &[u8], include_icon: bool) -> Option<Resource
     })
 }
 
-fn read(path: &Path) -> Metadata {
-    let Ok(file) = OpenOptions::new()
+fn metadata(path: &Path) -> Metadata {
+    read(path, |plist| {
+        METADATA_KEYS
+            .into_iter()
+            .filter_map(|key| Some((key, string(plist, key)?.to_string())))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn string(plist: &NSDictionary, key: &str) -> Option<objc2::rc::Retained<NSString>> {
+    plist
+        .objectForKey(&NSString::from_str(key))?
+        .downcast::<NSString>()
+        .ok()
+}
+
+fn read<T>(path: &Path, inspect: impl FnOnce(&NSDictionary) -> T) -> Option<T> {
+    let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
         .open(path)
-    else {
-        return Metadata::new();
-    };
+        .ok()?;
     // Inspect the opened descriptor before reading, and bound growth after that check.
     if !file
         .metadata()
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= MAX_METADATA_BYTES)
     {
-        return Metadata::new();
+        return None;
     }
     let mut bytes = Vec::new();
     if !file
@@ -147,31 +217,21 @@ fn read(path: &Path) -> Metadata {
         .read_to_end(&mut bytes)
         .is_ok_and(|count| count as u64 <= MAX_METADATA_BYTES)
     {
-        return Metadata::new();
+        return None;
     }
-    autoreleasepool(|_| parse(&bytes).unwrap_or_default())
-}
-
-fn parse(bytes: &[u8]) -> Option<Metadata> {
-    let data = NSData::with_bytes(bytes);
-    // No format output is requested, and the parser returns a retained object.
-    let plist = unsafe {
-        NSPropertyListSerialization::propertyListWithData_options_format_error(
-            &data,
-            NSPropertyListMutabilityOptions::Immutable,
-            std::ptr::null_mut(),
-        )
-    }
-    .ok()?
-    .downcast::<NSDictionary>()
-    .ok()?;
-    Some(
-        METADATA_KEYS
-            .into_iter()
-            .filter_map(|key| {
-                let value = plist.objectForKey(&NSString::from_str(key))?;
-                Some((key, value.downcast::<NSString>().ok()?.to_string()))
-            })
-            .collect(),
-    )
+    autoreleasepool(|_| {
+        let data = NSData::with_bytes(&bytes);
+        // No format output is requested, and the parser returns a retained object.
+        let plist = unsafe {
+            NSPropertyListSerialization::propertyListWithData_options_format_error(
+                &data,
+                NSPropertyListMutabilityOptions::Immutable,
+                std::ptr::null_mut(),
+            )
+        }
+        .ok()?
+        .downcast::<NSDictionary>()
+        .ok()?;
+        Some(inspect(&plist))
+    })
 }

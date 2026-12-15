@@ -58,6 +58,17 @@ final class ApplicationManagerOpeningTests: XCTestCase {
     recorder.assertRequestedOpening(url, configuration: configuration)
   }
 
+  func testExpectedIdentifierDoesNotDependOnCanonicalUnicodeSpelling() async throws {
+    let url = try temporaryApplicationBundleURL(bundleIdentifier: "com.example.café")
+    let recorder = ApplicationOpeningRequestRecorder()
+    let runtime = recorder.runtimeRequestingConfiguredApplicationOpening()
+    let configuration = NSWorkspace.OpenConfiguration()
+    let result = try await runtime.openApplication(
+      at: url, expectedBundleIdentifier: "com.example.cafe\u{301}", configuration: configuration)
+    XCTAssertEqual(result, .requestAccepted)
+    recorder.assertRequestedOpening(url, configuration: configuration)
+  }
+
   func testExpectedIdentifierFollowsRegularPlistLink() async throws {
     let url = try temporaryApplicationBundleURL()
     let plist = url.appendingPathComponent("Contents/Info.plist")
@@ -100,12 +111,6 @@ final class ApplicationManagerOpeningTests: XCTestCase {
         requestConfiguredApplicationOpening: { _, _, _, completion in
           XCTFail("An unverified bundle identifier should prevent dispatch.")
           completion(false)
-        },
-        applicationBundleInfo: { _ in
-          XCTFail("An unverified bundle identifier should prevent Foundation metadata lookup.")
-          return ApplicationBundleInfo(
-            packageType: "APPL", executableURL: url.appendingPathComponent("Contents/MacOS/Example")
-          )
         }
       ))
     let result = try await runtime.openApplication(

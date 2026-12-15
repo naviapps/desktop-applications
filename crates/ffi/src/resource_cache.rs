@@ -29,7 +29,7 @@ pub struct ResourceText {
 impl ResourceText {
     /// # Safety
     /// Nonempty data addresses length immutable bytes for the borrow.
-    unsafe fn as_str(&self) -> Result<&str, i32> {
+    pub(super) unsafe fn as_str(&self) -> Result<&str, i32> {
         if self.length == 0 {
             return Ok("");
         }

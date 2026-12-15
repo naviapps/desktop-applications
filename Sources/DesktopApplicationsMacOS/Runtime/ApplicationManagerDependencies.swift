@@ -1,10 +1,6 @@
 import AppKit
+import DesktopApplications
 import Foundation
-
-struct ApplicationBundleInfo: Sendable, Equatable {
-  let packageType: String?
-  let executableURL: URL?
-}
 
 struct ApplicationManagerDependencies {
   private(set) var allRunningApplications:
@@ -32,10 +28,8 @@ struct ApplicationManagerDependencies {
     ) -> Void = { _, _, _, completion in completion(false) }
   private(set) var pathIsDirectory: @MainActor @Sendable (URL) -> Bool? =
     ApplicationBundleResolver.pathIsDirectory
-  private(set) var executableFileExists: @MainActor @Sendable (URL) -> Bool = Self
-    .defaultExecutableFileExists
-  private(set) var applicationBundleInfo: @MainActor @Sendable (URL) -> ApplicationBundleInfo? =
-    Self.defaultApplicationBundleInfo
+  private(set) var canOpenBundle: @MainActor @Sendable (URL, String?) -> Bool =
+    ApplicationBundlePolicy.canOpenBundle(_:expectedIdentifier:)
   private(set) var eventNotificationCenter:
     @MainActor @Sendable (NSWorkspace) -> NotificationCenter? =
       { _ in nil }
@@ -70,21 +64,4 @@ struct ApplicationManagerDependencies {
     )
   }
 
-  private static func defaultExecutableFileExists(_ url: URL) -> Bool {
-    guard url.isFileURL else { return false }
-    var isDirectory: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-      return false
-    }
-    guard !isDirectory.boolValue else { return false }
-    return FileManager.default.isExecutableFile(atPath: url.path)
-  }
-
-  private static func defaultApplicationBundleInfo(_ url: URL) -> ApplicationBundleInfo? {
-    guard let bundle = Bundle(url: url) else { return nil }
-    return ApplicationBundleInfo(
-      packageType: bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String,
-      executableURL: bundle.executableURL
-    )
-  }
 }

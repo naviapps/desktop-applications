@@ -28,8 +28,6 @@ final class ApplicationManagerTargetLaunchTests: XCTestCase {
   func testTildePathIsProbedOnceAndOpensTheSelectedCopy() async throws {
     let name = "Explicit-\(UUID().uuidString).app"
     let expanded = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name)
-    let fixture = try temporaryApplicationBundleURL()
-    let executable = fixture.appendingPathComponent("Contents/MacOS/Example")
     var checked: [String] = []
     var opened: [String] = []
     let manager = ApplicationManager(
@@ -48,8 +46,10 @@ final class ApplicationManagerTargetLaunchTests: XCTestCase {
           checked.append(url.path)
           return true
         },
-        applicationBundleInfo: { _ in
-          ApplicationBundleInfo(packageType: "APPL", executableURL: executable)
+        canOpenBundle: { url, identifier in
+          XCTAssertEqual(url.path, expanded.path)
+          XCTAssertNil(identifier)
+          return true
         }))
 
     let result = try await manager.launchApplication("~/\(name)")

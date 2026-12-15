@@ -137,19 +137,7 @@ extension ApplicationManager {
   private func validatedBundleURL(
     inBundleAt url: URL, expectedBundleIdentifier: String? = nil
   ) -> Result<URL, ApplicationLaunchError> {
-    if let expectedBundleIdentifier {
-      // Check the bounded, uncached metadata before asking Foundation to open the bundle.
-      let identifier = ApplicationBundleMetadata.installedInfo(at: url)["CFBundleIdentifier"]
-      guard identifier == expectedBundleIdentifier else {
-        return .failure(.invalidApplicationBundleURL)
-      }
-    }
-    guard
-      let bundleInfo = dependencies.applicationBundleInfo(url),
-      bundleInfo.packageType == "APPL",
-      let executableURL = bundleInfo.executableURL,
-      dependencies.executableFileExists(executableURL)
-    else {
+    guard dependencies.canOpenBundle(url, expectedBundleIdentifier) else {
       return .failure(.invalidApplicationBundleURL)
     }
     return .success(url)

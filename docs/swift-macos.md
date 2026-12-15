@@ -28,8 +28,10 @@ and open the caller-selected installation. Pass `expectedBundleIdentifier` to
 require a readable identifier matching the supplied spelling, including case
 and whitespace. The request reads `Contents/Info-macos.plist` if present,
 otherwise `Contents/Info.plist`, from a regular file up to 4 MiB. A missing or
-different identifier returns `invalidApplicationBundleURL`. The identifier
-check and the OS launch request are separate operations.
+different identifier returns `invalidApplicationBundleURL`. Rust checks the
+fresh identifier and uses Foundation to check that the bundle declares type
+`APPL` and resolves to an executable file. AppKit handles the subsequent
+launch request.
 
 Use `openRegisteredApplication(bundleIdentifier:configuration:)` to try the
 preferred application and then the remaining registered installations in

@@ -91,7 +91,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 9 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 10 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -114,7 +114,8 @@ Detach retained values before releasing objects whose destructors may reenter
 the adapter. `desktop_applications_resource_cache_check_load` validates or
 admits a generation and returns its status directly. Cache operations replace
 the ABI 3 JSON cache query. The [macOS C client](fixtures/consumers/c/main.c)
-exercises these contracts.
+exercises these contracts. `desktop_applications_bundle_can_open` checks an
+absolute bundle path and optional UTF-8 bundle identifier without opening the app.
 
 Rust clients construct a borrowed `ApplicationResourceIdentity` and use
 `ApplicationResourceCache::resolve`, `invalidate` and `check_load`. Ready hits

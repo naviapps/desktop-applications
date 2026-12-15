@@ -43,6 +43,10 @@ int main(void) {
     assert(strstr(response, "\"order\":[\"registered\",\"named\"]") != NULL);
     assert(strstr(response, "\"bundleFileName\":\"Example.APP\"") != NULL);
 
+    const uint8_t path_with_nul[] = {'/', 'b', 0, 'd'};
+    assert(desktop_applications_bundle_can_open(NULL, 0, NULL) == 0);
+    assert(desktop_applications_bundle_can_open(path_with_nul, sizeof path_with_nul, NULL) == 0);
+
     DesktopApplicationsResourceCache *cache = desktop_applications_resource_cache_create();
     assert(cache != NULL);
     DesktopApplicationsResourceIdentity resource = {
