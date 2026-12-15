@@ -119,6 +119,11 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 self.assertEqual(
                     command[command.index("--exclude") + 1], "desktop-applications-ffi"
                 )
+        build = self.commands[-1]
+        self.assertIn("--release", build)
+        self.assertEqual(
+            build[build.index("--manifest-path") + 1], self.root / driver.FIXTURE / "Cargo.toml"
+        )
         self.assertEqual(self.receipt_paths(), [receipt])
         evidence = json.loads(receipt.read_text())
         checksum = hashlib.sha256(pe_header(0x8664)).hexdigest()
