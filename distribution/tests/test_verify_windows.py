@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sdk_tooling import windows_rust_acceptance as support
+
 from distribution import verify_windows as driver
 
 CONTROLLER = "desktop-applications-windows-acceptance.exe"
@@ -40,35 +42,41 @@ class WindowsAcceptanceTests(unittest.TestCase):
         self.rust_source.write_text("// original", encoding="utf-8")
         self.runner_temp = self.root / "runner"
         self.runner_temp.mkdir()
-        self.environment = {"RUNNER_TEMP": str(self.runner_temp)}
+        self.environment = {
+            "RUNNER_TEMP": str(self.runner_temp),
+            "GITHUB_RUN_ID": "123",
+            "GITHUB_RUN_ATTEMPT": "2",
+        }
         self.compiler_environment = self.environment | {
             "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER": "old-interpreter"
         }
         self.machine = 0x8664
         self.alter_executable = False
         self.alter_source = False
+        self.alter_source_during_build = False
         self.ran_lifecycle = False
         self.commands = []
-        self.source_inputs = self.enterContext(
-            patch.object(driver, "acceptance_source", return_value=(COMMIT, FINGERPRINT))
+        self.enterContext(
+            patch.object(support, "acceptance_source", return_value=(COMMIT, FINGERPRINT))
         )
-        self.enterContext(patch.object(driver, "support_inputs", return_value={"fixtures": "d"}))
-        self.enterContext(patch.object(driver.platform, "platform", return_value="Windows"))
-        self.enterContext(patch.object(driver.windows, "host_architecture", return_value="arm64"))
+        self.enterContext(patch.object(support, "support_inputs", return_value={"fixtures": "d"}))
+        self.enterContext(patch.object(support.platform, "platform", return_value="Windows"))
+        self.enterContext(patch.object(support.windows, "host_architecture", return_value="arm64"))
         self.msvc = self.enterContext(
             patch.object(
-                driver.windows,
+                support.windows,
                 "native_msvc_environment",
                 return_value=(self.compiler_environment, None),
             )
         )
         self.enterContext(patch("builtins.print"))
-        self.enterContext(patch.object(driver.subprocess, "run", side_effect=self.run_command))
+        self.enterContext(patch.object(support.subprocess, "run", side_effect=self.run_command))
 
     def run_command(self, command, *, cwd, env, check):
         self.assertEqual(cwd, self.root)
         self.assertTrue(check)
         self.assertNotIn("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER", env)
+        self.assertEqual(env["CARGO_INCREMENTAL"], "0")
         self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
         if command[0] == "cargo":
             self.commands.append(command)
@@ -78,6 +86,8 @@ class WindowsAcceptanceTests(unittest.TestCase):
                 release.mkdir(parents=True)
                 (release / CONTROLLER).write_bytes(pe_header(self.machine))
                 (release / TARGET).write_bytes(pe_header(0x8664))
+                if self.alter_source_during_build:
+                    self.rust_source.write_text("// changed", encoding="utf-8")
             return
 
         controller, target = command
@@ -116,6 +126,11 @@ class WindowsAcceptanceTests(unittest.TestCase):
         self.assertEqual(evidence["workspaceFingerprint"], FINGERPRINT)
         self.assertEqual(evidence["hostArchitecture"], "arm64")
         self.assertEqual(evidence["target"], driver.TARGET)
+        self.assertEqual(evidence["runtime"], "win-x64")
+        self.assertEqual(evidence["supportInputs"], {"fixtures": "d"})
+        self.assertEqual(evidence["os"], "Windows")
+        self.assertEqual(evidence["run"], "123")
+        self.assertEqual(evidence["attempt"], "2")
         self.assertEqual(
             evidence["rustInputs"]["crates/windows/src/lib.rs"],
             hashlib.sha256(b"// original").hexdigest(),
@@ -142,4 +157,22 @@ class WindowsAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sources or tools changed"):
             driver.accept(self.root, self.environment)
         self.assertTrue(self.ran_lifecycle)
+        self.assertEqual(self.receipt_paths(), [])
+
+    def test_source_modified_during_build_blocks_lifecycle_execution(self):
+        self.alter_source_during_build = True
+        with self.assertRaisesRegex(ValueError, "sources or tools changed"):
+            driver.accept(self.root, self.environment)
+        self.assertFalse(self.ran_lifecycle)
+        self.assertEqual(self.receipt_paths(), [])
+
+    def test_source_modified_during_msvc_setup_blocks_lifecycle_execution(self):
+        def alter_source(*_arguments, **_options):
+            self.rust_source.write_text("// changed", encoding="utf-8")
+            return self.compiler_environment, None
+
+        self.msvc.side_effect = alter_source
+        with self.assertRaisesRegex(ValueError, "sources or tools changed"):
+            driver.accept(self.root, self.environment)
+        self.assertFalse(self.ran_lifecycle)
         self.assertEqual(self.receipt_paths(), [])
