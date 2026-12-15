@@ -5,7 +5,6 @@ use objc2_foundation::{
     NSBundle, NSData, NSDictionary, NSFileManager, NSPropertyListMutabilityOptions,
     NSPropertyListSerialization, NSString, NSURL,
 };
-use serde::Serialize;
 use std::{
     collections::BTreeMap,
     ffi::{CStr, OsStr},
@@ -29,10 +28,9 @@ const METADATA_KEYS: [&str; 4] = [
 
 pub(super) type Metadata = BTreeMap<&'static str, String>;
 
-#[derive(Serialize)]
 pub(super) struct ResourceProbe {
-    revision: String,
-    info: Option<Metadata>,
+    pub(super) revision: String,
+    pub(super) info: Option<Metadata>,
 }
 
 pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {

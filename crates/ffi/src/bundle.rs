@@ -1,0 +1,219 @@
+use std::{ffi::c_void, panic::catch_unwind, ptr::null};
+
+use desktop_applications::{
+    LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_application_launch,
+    select_display_name,
+};
+
+use crate::{MAX_REQUEST_BYTES, ResourceText};
+
+fn text(value: Option<&str>) -> ResourceText {
+    value.map_or(
+        ResourceText {
+            data: null(),
+            length: 0,
+        },
+        |value| ResourceText {
+            data: value.as_ptr(),
+            length: value.len(),
+        },
+    )
+}
+
+/// The native adapter resolves the selected kind against its installed apps.
+#[repr(C)]
+pub enum BundleLaunchKind {
+    InvalidPath,
+    ExplicitPath,
+    RegisteredFirst,
+    NamedFirst,
+}
+
+/// Visits one launch plan for a valid target. The optional filename is borrowed
+/// UTF-8 and has a null data pointer when absent.
+/// # Safety
+/// Nonempty target bytes must be readable until return. Visit may be null.
+/// Copy the borrowed filename before returning from the visitor.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_launch_plan(
+    target: ResourceText,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, BundleLaunchKind, ResourceText)>,
+) {
+    let Some(visit) = visit else { return };
+    if target.length > MAX_REQUEST_BYTES {
+        return;
+    }
+    let Ok(target) = (unsafe { target.as_str() }) else {
+        return;
+    };
+    let Ok(plan) = catch_unwind(|| plan_application_launch(target)) else {
+        return;
+    };
+    let kind = match plan.kind {
+        LaunchTargetKind::InvalidPath => BundleLaunchKind::InvalidPath,
+        LaunchTargetKind::ExplicitPath => BundleLaunchKind::ExplicitPath,
+        LaunchTargetKind::Search if plan.order.first() == Some(&LaunchLookup::Registered) => {
+            BundleLaunchKind::RegisteredFirst
+        }
+        LaunchTargetKind::Search => BundleLaunchKind::NamedFirst,
+    };
+    visit(context, kind, text(plan.bundle_file_name.as_deref()));
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct BundleRegistrationFallback {
+    pub try_another_registration: u8,
+    pub try_installed_name: u8,
+}
+
+/// Accepts an application launch error name. Unknown errors permit no fallback.
+/// # Safety
+/// The nonempty error bytes must remain readable until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_registration_fallback(
+    error: ResourceText,
+) -> BundleRegistrationFallback {
+    if error.length > MAX_REQUEST_BYTES {
+        return BundleRegistrationFallback::default();
+    }
+    let failure = match unsafe { error.as_str() } {
+        Ok("invalidApplicationBundleURL") => RegistrationFailure::InvalidApplicationBundleUrl,
+        Ok("invalidBundleIdentifier") => RegistrationFailure::InvalidBundleIdentifier,
+        Ok("installedApplicationNotFound") => RegistrationFailure::InstalledApplicationNotFound,
+        Ok("applicationBundleNotFound") => RegistrationFailure::ApplicationBundleNotFound,
+        _ => return BundleRegistrationFallback::default(),
+    };
+    let fallback = failure.fallback();
+    BundleRegistrationFallback {
+        try_another_registration: u8::from(fallback.try_another_registration),
+        try_installed_name: u8::from(fallback.try_installed_name),
+    }
+}
+
+/// Returns one if this display name is usable. The caller supplies the priority.
+/// # Safety
+/// The nonempty candidate bytes must remain readable until return.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_name_is_usable(candidate: ResourceText) -> u8 {
+    if candidate.length > MAX_REQUEST_BYTES {
+        return 0;
+    }
+    let candidate = unsafe { candidate.as_str() }.ok();
+    u8::from(select_display_name([candidate]).is_some())
+}
+
+#[repr(C)]
+pub struct BundleMetadataEntry {
+    pub key: ResourceText,
+    pub value: ResourceText,
+}
+
+#[repr(C)]
+pub struct BundleResourceView {
+    /// Opaque UTF-8 revision for a resource probe; null for a metadata-only read.
+    pub revision: ResourceText,
+    /// Null when metadata was not requested. Nonnull with zero entries means empty metadata.
+    pub metadata: *const BundleMetadataEntry,
+    pub metadata_length: usize,
+}
+
+#[cfg(target_os = "macos")]
+type ResourceVisitor = extern "C" fn(*mut c_void, BundleResourceView);
+
+#[cfg(target_os = "macos")]
+fn visit_resources(
+    context: *mut c_void,
+    visit: ResourceVisitor,
+    revision: Option<&str>,
+    metadata: Option<&crate::bundle_metadata::Metadata>,
+) {
+    let entries = metadata.map(|metadata| {
+        metadata
+            .iter()
+            .map(|(key, value)| BundleMetadataEntry {
+                key: text(Some(key)),
+                value: text(Some(value)),
+            })
+            .collect::<Vec<_>>()
+    });
+    visit(
+        context,
+        BundleResourceView {
+            revision: text(revision),
+            metadata: entries.as_ref().map_or(null(), |entries| entries.as_ptr()),
+            metadata_length: entries.as_ref().map_or(0, Vec::len),
+        },
+    );
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn with_path(
+    path: ResourceText,
+    flag: u8,
+    visit: Option<ResourceVisitor>,
+    read: impl FnOnce(&[u8], bool, ResourceVisitor),
+) {
+    let Some(visit) = visit else { return };
+    if path.data.is_null() || path.length == 0 || path.length > MAX_REQUEST_BYTES || flag > 1 {
+        return;
+    }
+    // SAFETY: The entry points require that the caller supply readable bytes.
+    let path = unsafe { std::slice::from_raw_parts(path.data, path.length) };
+    if !path.contains(&0) {
+        read(path, flag == 1, visit);
+    }
+}
+
+/// Visits fresh bundle metadata on macOS, or supplies no result on other platforms.
+/// Pass one for a bundle directory and zero for a property list file.
+/// # Safety
+/// Path addresses readable filesystem bytes, which need not be UTF-8. Visit
+/// may be null. The visitor must copy metadata before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_metadata(
+    path: ResourceText,
+    installed: u8,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, BundleResourceView)>,
+) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The caller supplies readable path bytes throughout the visit.
+    unsafe {
+        with_path(path, installed, visit, |path, installed, visit| {
+            if let Ok(metadata) = catch_unwind(|| crate::bundle_metadata::lookup(path, installed)) {
+                visit_resources(context, visit, None, Some(&metadata));
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (path, installed, context, visit);
+}
+
+/// Visits an installed bundle revision and, when include_icon is one, metadata.
+/// No visit is made when the bundle is unavailable or on other platforms.
+/// # Safety
+/// Path addresses readable filesystem bytes, which need not be UTF-8. Visit
+/// may be null. The visitor must copy borrowed strings and entries before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_probe(
+    path: ResourceText,
+    include_icon: u8,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, BundleResourceView)>,
+) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The caller supplies readable path bytes throughout the visit.
+    unsafe {
+        with_path(path, include_icon, visit, |path, include_icon, visit| {
+            if let Ok(Some(probe)) =
+                catch_unwind(|| crate::bundle_metadata::resource_probe(path, include_icon))
+            {
+                visit_resources(context, visit, Some(&probe.revision), probe.info.as_ref());
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (path, include_icon, context, visit);
+}

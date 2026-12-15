@@ -91,25 +91,24 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 11 and generates `desktop_applications.h`.
-Keep headers and native binaries from one SDK build. JSON inputs
-are UTF-8, at most 8 MiB, and must remain readable for their declared
-lengths; a null/length check cannot establish arbitrary pointer validity.
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 12 and generates
+`desktop_applications.h`. Keep headers and native binaries from one SDK build.
+Arguments use typed views. Input views remain readable for the duration of the
+call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
+bytes. Other strings use UTF-8.
 
-`desktop_applications_query` returns an owned result buffer, or a null pointer
-when no result owner can be returned. Null indicates rejected null or oversized
-input, or a caught native panic. A nonnull result contains either a `value` or
-an `error` JSON property.
+`desktop_applications_bundle_launch_plan`, `desktop_applications_bundle_metadata`
+and `desktop_applications_bundle_probe` supply borrowed views to synchronous
+visitors. Copy any retained values inside the visitor. Bundle reads use the
+selected path and only run on macOS. The launch plan, display-name admission,
+and registration fallback are platform-independent.
 
 `desktop_applications_normalize_identifier` returns the byte range of the
 normalized identifier within the caller's UTF-8 input.
 `desktop_applications_validate_target` takes two typed process views and
-returns a validation status. Both borrow input only for the call and replace
-the old identifier and process validation JSON operations.
+returns a validation status.
 
-`desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
-before calling `desktop_applications_buffer_free`, and free each nonnull owner
-exactly once. Keep an independent resource-cache owner alive for all its queries;
+Keep an independent resource-cache owner alive for all its queries;
 destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a
 generation and an optional retired generation directly. Invalidate writes retired
 generations into a caller buffer of at least
@@ -118,8 +117,7 @@ generations into a caller buffer of at least
 cache. Rejected inputs or insufficient output capacity leave the cache intact.
 Detach retained values before releasing objects whose destructors may reenter
 the adapter. `desktop_applications_resource_cache_check_load` validates or
-admits a generation and returns its status directly. Cache operations replace
-the ABI 3 JSON cache query. The [macOS C client](fixtures/consumers/c/main.c)
+admits a generation and returns its status directly. The [macOS C client](fixtures/consumers/c/main.c)
 exercises these contracts. `desktop_applications_bundle_can_open` checks an
 absolute bundle path and optional UTF-8 bundle identifier without opening the app.
 

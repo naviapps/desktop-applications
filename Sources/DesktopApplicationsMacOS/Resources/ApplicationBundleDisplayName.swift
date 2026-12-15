@@ -1,4 +1,3 @@
-import Darwin
 import DesktopApplications
 import Foundation
 
@@ -35,27 +34,17 @@ public enum ApplicationBundleDisplayName {
 enum ApplicationBundleMetadata {
   // Foundation caches Bundle metadata. Read the current installation directly.
   static func installedInfo(at applicationURL: URL) -> [String: String] {
-    guard let path = filePath(applicationURL) else { return [:] }
-    return ApplicationBundlePolicy.metadata(atPath: path, installed: true)
+    ApplicationBundlePolicy.metadata(at: applicationURL, installed: true)
   }
 
   static func dictionary(_ url: URL?) -> [String: String] {
-    guard let url, let path = filePath(url) else { return [:] }
-    return ApplicationBundlePolicy.metadata(atPath: path, installed: false)
+    guard let url else { return [:] }
+    return ApplicationBundlePolicy.metadata(at: url, installed: false)
   }
 
   static func resourceProbe(at url: URL, includeIcon: Bool) -> ApplicationBundlePolicy
     .ResourceProbe?
   {
-    guard let path = filePath(url) else { return nil }
-    return ApplicationBundlePolicy.resourceProbe(atPath: path, includeIcon: includeIcon)
-  }
-
-  private static func filePath(_ url: URL) -> [UInt8]? {
-    guard url.isFileURL else { return nil }
-    return url.withUnsafeFileSystemRepresentation { path in
-      guard let path else { return nil }
-      return Array(UnsafeRawBufferPointer(start: path, count: strlen(path)))
-    }
+    ApplicationBundlePolicy.resourceProbe(at: url, includeIcon: includeIcon)
   }
 }

@@ -10,7 +10,10 @@ usize_is_size_t = true
 documentation_style = "c99"
 
 [export.rename]
-Buffer = "DesktopApplicationsBuffer"
+BundleLaunchKind = "DesktopApplicationsBundleLaunchKind"
+BundleMetadataEntry = "DesktopApplicationsBundleMetadataEntry"
+BundleRegistrationFallback = "DesktopApplicationsBundleRegistrationFallback"
+BundleResourceView = "DesktopApplicationsBundleResourceView"
 IdentifierRange = "DesktopApplicationsIdentifierRange"
 ResourceCache = "DesktopApplicationsResourceCache"
 ResourceIdentifier = "DesktopApplicationsResourceIdentifier"

@@ -3,21 +3,46 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-enum { RESPONSE_CAPACITY = 512 };
-
-static void copy_response(DesktopApplicationsBuffer *owner, char *response) {
-    assert(owner != NULL);
-    size_t length = 0;
-    const uint8_t *view = desktop_applications_buffer_data(owner, &length);
-    assert(view != NULL && length > 0 && length < RESPONSE_CAPACITY);
-    memcpy(response, view, length);
-    response[length] = '\0';
-    desktop_applications_buffer_free(owner);
+static void check_launch_plan(void *context, DesktopApplicationsBundleLaunchKind kind,
+                              DesktopApplicationsResourceText file_name) {
+    assert(kind == DesktopApplicationsBundleLaunchKind_RegisteredFirst);
+    const char expected[] = "Example.APP";
+    assert(file_name.data != NULL && file_name.length == sizeof expected - 1);
+    assert(memcmp(file_name.data, expected, file_name.length) == 0);
+    ++*(unsigned *)context;
 }
 
 static DesktopApplicationsResourceText text(const char *value) {
     return (DesktopApplicationsResourceText){(const uint8_t *)value, strlen(value)};
+}
+
+static void check_metadata(void *context, DesktopApplicationsBundleResourceView view) {
+    assert(view.revision.data == NULL);
+    assert(view.metadata != NULL && view.metadata_length == 1);
+    const DesktopApplicationsBundleMetadataEntry entry = view.metadata[0];
+    const char key[] = "CFBundleName";
+    assert(entry.key.data != NULL && entry.key.length == sizeof key - 1);
+    assert(memcmp(entry.key.data, key, entry.key.length) == 0);
+    assert(entry.value.data != NULL && entry.value.length == 0);
+    ++*(unsigned *)context;
+}
+
+static void check_bundle_metadata(void) {
+    char path[] = "/tmp/desktop-applications-plist.XXXXXX";
+    const char plist[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict><key>CFBundleName</key>"
+        "<string></string></dict></plist>";
+    int file = mkstemp(path);
+    assert(file >= 0);
+    assert(write(file, plist, sizeof plist - 1) == (ssize_t)(sizeof plist - 1));
+    assert(close(file) == 0);
+    unsigned visits = 0;
+    desktop_applications_bundle_metadata(text(path), 0, &visits, check_metadata);
+    assert(unlink(path) == 0);
+    assert(visits == 1);
 }
 
 static void check_target_identity(void) {
@@ -79,13 +104,12 @@ static void check_target_identity(void) {
 int main(void) {
     assert(desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION);
     check_target_identity();
-    char response[RESPONSE_CAPACITY];
-
-    const char launch[] = "{\"kind\":\"launch\",\"target\":\"Example.APP\"}";
-    copy_response(desktop_applications_query(5, (const uint8_t *)launch, sizeof launch - 1),
-                  response);
-    assert(strstr(response, "\"order\":[\"registered\",\"named\"]") != NULL);
-    assert(strstr(response, "\"bundleFileName\":\"Example.APP\"") != NULL);
+    check_bundle_metadata();
+    unsigned visits = 0;
+    desktop_applications_bundle_launch_plan(text("Example.APP"), &visits, check_launch_plan);
+    assert(visits == 1);
+    assert(desktop_applications_bundle_name_is_usable(text(" Example ")) == 1);
+    assert(desktop_applications_bundle_name_is_usable(text("\xe2\x80\x8b")) == 0);
 
     const uint8_t path_with_nul[] = {'/', 'b', 0, 'd'};
     assert(desktop_applications_bundle_can_open(NULL, 0, NULL) == 0);

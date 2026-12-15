@@ -1,161 +1,85 @@
 use super::*;
-use serde_json::{Value, json};
-use std::ptr::{null, null_mut};
+use std::{
+    ffi::c_void,
+    ptr::{null, null_mut},
+};
 
-const INPUT_LIMIT: usize = 8 * 1024 * 1024;
-
-struct OwnedBuffer(*mut Buffer);
-
-impl OwnedBuffer {
-    fn new(raw: *mut Buffer) -> Self {
-        assert!(!raw.is_null());
-        Self(raw)
-    }
-
-    fn bytes(&self) -> &[u8] {
-        let mut length = 0;
-        // The view borrows from the live owner, with the same lifetime as this borrow.
-        let data = unsafe { desktop_applications_buffer_data(self.0, &mut length) };
-        assert!(!data.is_null() && length > 0);
-        unsafe { std::slice::from_raw_parts(data, length) }
-    }
-
-    fn json(&self) -> Value {
-        serde_json::from_slice(self.bytes()).unwrap()
-    }
-}
-
-impl Drop for OwnedBuffer {
-    fn drop(&mut self) {
-        unsafe { desktop_applications_buffer_free(self.0) }
-    }
-}
-
-fn verify_admission(
-    call: impl Fn(*const u8, usize) -> *mut Buffer,
-    request: &[u8],
-    expected: &Value,
-) -> OwnedBuffer {
-    // All nonnull lengths, including the rejected one, address allocated input.
-    let mut input = vec![b' '; INPUT_LIMIT + 1];
-    input[..request.len()].copy_from_slice(request);
-    assert!(call(null(), 0).is_null());
-    assert!(call(null(), 1).is_null());
-    assert!(call(input.as_ptr(), input.len()).is_null());
-
-    let exact_limit = OwnedBuffer::new(call(input.as_ptr(), INPUT_LIMIT));
-    let small = OwnedBuffer::new(call(input.as_ptr(), request.len()));
-    assert_eq!(exact_limit.json(), *expected);
-    assert_eq!(exact_limit.bytes(), small.bytes());
-    drop(small);
-
-    let empty = OwnedBuffer::new(call(input.as_ptr(), 0));
-    let failure = empty.json();
-    let failure = failure.as_object().unwrap();
-    assert_eq!(failure.len(), 1);
-    assert!(
-        failure["error"]
-            .as_str()
-            .is_some_and(|text| !text.is_empty())
-    );
-    assert_ne!(empty.0, exact_limit.0);
-    drop(empty);
-    assert_eq!(exact_limit.json(), *expected);
-    exact_limit
+extern "C" fn capture_plan(context: *mut c_void, kind: BundleLaunchKind, name: ResourceText) {
+    // The Swift adapter makes the same immediate copy while the visitor borrows the result.
+    let plan = unsafe { &mut *context.cast::<Option<(u32, Option<String>)>>() };
+    let name = (!name.data.is_null()).then(|| unsafe { name.as_str() }.unwrap().to_owned());
+    assert!(plan.replace((kind as u32, name)).is_none());
 }
 
 #[test]
-fn query_admission_keeps_result_owners_independent() {
-    let request = br#"{"kind":"displayName","candidates":[" ","Example"]}"#;
-    let expected = json!({"value": "Example"});
-    let exact_limit = verify_admission(
-        |input, length| unsafe { desktop_applications_query(5, input, length) },
-        request,
-        &expected,
-    );
-    let resource =
-        OwnedBuffer::new(unsafe { desktop_applications_query(5, request.as_ptr(), request.len()) });
-    assert_ne!(exact_limit.0, resource.0);
-    assert_eq!(exact_limit.json(), expected);
-    drop(exact_limit);
-    assert_eq!(resource.json(), expected);
-    unsafe {
-        assert!(desktop_applications_buffer_data(resource.0, null_mut()).is_null());
-        let mut length = 17;
-        assert!(desktop_applications_buffer_data(null(), &mut length).is_null());
-        assert_eq!(length, 0);
-        desktop_applications_buffer_free(null_mut());
-    }
-}
-
-fn query_value(operation: u32, request: &[u8]) -> Value {
-    OwnedBuffer::new(unsafe {
-        desktop_applications_query(operation, request.as_ptr(), request.len())
-    })
-    .json()
-}
-
-#[test]
-fn retired_and_unknown_json_operations_are_rejected() {
-    for operation in [1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 99] {
+fn typed_bundle_launch_plan_preserves_lookup_and_path_decisions() {
+    let plan = |target: ResourceText| {
+        let mut plan = None::<(u32, Option<String>)>;
+        unsafe {
+            desktop_applications_bundle_launch_plan(
+                target,
+                (&mut plan as *mut Option<_>).cast(),
+                Some(capture_plan),
+            )
+        };
+        plan
+    };
+    for (target, kind, name) in [
+        (
+            "com.example.Editor",
+            BundleLaunchKind::RegisteredFirst,
+            Some("com.example.Editor.app"),
+        ),
+        ("Editor", BundleLaunchKind::NamedFirst, Some("Editor.app")),
+        ("~/Editor.app", BundleLaunchKind::ExplicitPath, None),
+        ("~/Editor.app\0", BundleLaunchKind::InvalidPath, None),
+        ("", BundleLaunchKind::NamedFirst, None),
+    ] {
         assert_eq!(
-            query_value(operation, b"{}"),
-            json!({"error": "Unknown operation"})
+            plan(text(target.as_bytes())),
+            Some((kind as u32, name.map(str::to_owned)))
         );
     }
+    assert_eq!(plan(text(&[0xff])), None);
+    assert_eq!(
+        plan(ResourceText {
+            data: null(),
+            length: 1
+        }),
+        None
+    );
+    let oversized = vec![b'x'; MAX_REQUEST_BYTES + 1];
+    assert_eq!(plan(text(&oversized)), None);
 }
 
 #[test]
-fn bundle_query_preserves_typed_planning_results() {
-    assert_eq!(
-        query_value(5, br#"{"kind":"launch","target":"com.example.Editor"}"#),
-        json!({"value": {
-            "kind": "search",
-            "order": ["registered", "named"],
-            "bundleFileName": "com.example.Editor.app",
-        }})
-    );
-    assert_eq!(
-        query_value(5, br#"{"kind":"launch","target":"~/Editor.app"}"#),
-        json!({"value": {"kind": "explicitPath", "order": [], "bundleFileName": null}})
-    );
-    assert_eq!(
-        query_value(5, br#"{"kind":"launch","target":"~/Editor.app\u0000"}"#),
-        json!({"value": {"kind": "invalidPath", "order": [], "bundleFileName": null}})
-    );
-    assert_eq!(
-        query_value(
-            5,
-            br#"{"kind":"registrationFailure","error":"invalidApplicationBundleURL"}"#
-        ),
-        json!({"value": {"tryAnotherRegistration": true, "tryInstalledName": false}})
-    );
-    assert_eq!(
-        query_value(
-            5,
-            br#"{"kind":"registrationFailure","error":"installedApplicationNotFound"}"#
-        ),
-        json!({"value": {"tryAnotherRegistration": false, "tryInstalledName": true}})
-    );
-    assert_eq!(
-        query_value(
-            5,
-            br#"{"kind":"displayName","candidates":[null,"\u200b"," Editor "]}"#
-        ),
-        json!({"value": " Editor "})
-    );
-    assert_eq!(
-        query_value(5, br#"{"kind":"displayName","candidates":[null,"","\t"]}"#),
-        json!({"value": null})
-    );
-    for input in [
-        br#"{"kind":"launch","target":"A","extra":0}"#.as_slice(),
-        br#"{"kind":"launch","target":"A","target":"B"}"#,
-        br#"{"kind":"registrationFailure","error":"unknown"}"#,
-        br#"{"kind":"displayName","candidates":[1]}"#,
+fn typed_bundle_requests_keep_fallback_and_name_rules_in_rust() {
+    for (error, expected) in [
+        ("invalidApplicationBundleURL", (1, 0)),
+        ("applicationBundleNotFound", (1, 0)),
+        ("invalidBundleIdentifier", (0, 1)),
+        ("installedApplicationNotFound", (0, 1)),
+        ("requestRejected", (0, 0)),
+        ("unknown", (0, 0)),
     ] {
-        assert!(query_value(5, input)["error"].is_string(), "{input:?}");
+        let result =
+            unsafe { desktop_applications_bundle_registration_fallback(text(error.as_bytes())) };
+        assert_eq!(
+            (result.try_another_registration, result.try_installed_name),
+            expected
+        );
     }
+
+    for (candidate, expected) in [("", 0), ("\u{200b}\t", 0), (" Editor ", 1)] {
+        assert_eq!(
+            unsafe { desktop_applications_bundle_name_is_usable(text(candidate.as_bytes())) },
+            expected
+        );
+    }
+    assert_eq!(
+        unsafe { desktop_applications_bundle_name_is_usable(text(&[0xff])) },
+        0
+    );
 }
 
 fn text(bytes: &[u8]) -> ResourceText {
@@ -328,7 +252,7 @@ fn rejected_typed_cache_views_do_not_mutate_the_cache_or_output() {
 
     let other_bytes =
         resource.identifier.value.length + resource.revision.length + resource.variant.length;
-    let large = vec![b'x'; INPUT_LIMIT - other_bytes + 1];
+    let large = vec![b'x'; MAX_REQUEST_BYTES - other_bytes + 1];
     resource.location = text(&large);
     assert_eq!(
         resolve(&resource).status,

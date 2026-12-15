@@ -3,12 +3,12 @@ import Darwin
 import Foundation
 
 package enum ApplicationBundlePolicy {
-  package struct LaunchPlan: Decodable, Sendable {
-    package enum Kind: String, Decodable, Sendable {
+  package struct LaunchPlan: Sendable {
+    package enum Kind: Sendable {
       case invalidPath, explicitPath, search
     }
 
-    package enum Lookup: String, Decodable, Sendable {
+    package enum Lookup: Sendable {
       case registered, named
     }
 
@@ -17,66 +17,90 @@ package enum ApplicationBundlePolicy {
     package let bundleFileName: String?
   }
 
-  package struct RegistrationFailure: Decodable, Sendable {
+  package struct RegistrationFailure: Sendable {
     package let tryAnotherRegistration: Bool
     package let tryInstalledName: Bool
   }
 
   package static func launchPlan(for target: String) -> LaunchPlan? {
-    struct Request: Encodable {
-      let kind = "launch"
-      let target: String
+    guard NativeCore.isCompatible else { return nil }
+    var plan: LaunchPlan?
+    withUnsafeMutablePointer(to: &plan) { output in
+      withNativeText(target) { text in
+        desktop_applications_bundle_launch_plan(text, output) { context, kind, fileName in
+          let result: LaunchPlan
+          switch kind {
+          case DesktopApplicationsBundleLaunchKind_InvalidPath:
+            result = LaunchPlan(kind: .invalidPath, order: [], bundleFileName: nil)
+          case DesktopApplicationsBundleLaunchKind_ExplicitPath:
+            result = LaunchPlan(kind: .explicitPath, order: [], bundleFileName: nil)
+          case DesktopApplicationsBundleLaunchKind_RegisteredFirst:
+            result = LaunchPlan(
+              kind: .search, order: [.registered, .named],
+              bundleFileName: ApplicationBundlePolicy.copyText(fileName))
+          case DesktopApplicationsBundleLaunchKind_NamedFirst:
+            result = LaunchPlan(
+              kind: .search, order: [.named, .registered],
+              bundleFileName: ApplicationBundlePolicy.copyText(fileName))
+          default:
+            return
+          }
+          context?.assumingMemoryBound(to: LaunchPlan?.self).pointee = result
+        }
+      }
     }
-    return try? NativeCore.query(5, Request(target: target))
+    return plan
   }
 
   package static func registrationFailure(
     _ error: ApplicationLaunchError
   ) -> RegistrationFailure {
-    struct Request: Encodable {
-      let kind = "registrationFailure"
-      let error: String
+    guard NativeCore.isCompatible else {
+      return RegistrationFailure(tryAnotherRegistration: false, tryInstalledName: false)
     }
-    return
-      (try? NativeCore.query(5, Request(error: error.rawValue)))
-      ?? RegistrationFailure(tryAnotherRegistration: false, tryInstalledName: false)
+    let result = withNativeText(error.rawValue, desktop_applications_bundle_registration_fallback)
+    return RegistrationFailure(
+      tryAnotherRegistration: result.try_another_registration == 1,
+      tryInstalledName: result.try_installed_name == 1)
   }
 
   package static func displayName(from candidates: [String?]) -> String? {
-    struct Request: Encodable {
-      let kind = "displayName"
-      let candidates: [String?]
+    guard NativeCore.isCompatible else { return nil }
+    for case let candidate? in candidates {
+      if withNativeText(candidate, desktop_applications_bundle_name_is_usable) == 1 {
+        return candidate
+      }
     }
-    return try? NativeCore.query(5, Request(candidates: candidates))
+    return nil
   }
 
-  package static func metadata(atPath path: [UInt8], installed: Bool) -> [String: String] {
-    struct Request: Encodable {
-      let kind = "metadata"
-      let path: [UInt8]
-      let installed: Bool
-    }
-    return (try? NativeCore.query(5, Request(path: path, installed: installed))) ?? [:]
+  package static func metadata(at url: URL, installed: Bool) -> [String: String] {
+    withBundlePath(url) { path in
+      var metadata = [String: String]()
+      withUnsafeMutablePointer(to: &metadata) { output in
+        desktop_applications_bundle_metadata(path, installed ? 1 : 0, output) { context, view in
+          if let info = ApplicationBundlePolicy.copyMetadata(view) {
+            context?.assumingMemoryBound(to: [String: String].self).pointee = info
+          }
+        }
+      }
+      return metadata
+    } ?? [:]
   }
 
   package static func canOpenBundle(_ url: URL, expectedIdentifier: String?) -> Bool {
-    guard url.isFileURL, desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION
-    else { return false }
-    return url.withUnsafeFileSystemRepresentation { path in
-      guard let path else { return false }
-      let bytes = UnsafeRawPointer(path).assumingMemoryBound(to: UInt8.self)
-      let length = strlen(path)
+    withBundlePath(url) { path in
       guard let expectedIdentifier else {
-        return desktop_applications_bundle_can_open(bytes, length, nil) == 1
+        return desktop_applications_bundle_can_open(path.data, path.length, nil) == 1
       }
       return withNativeText(expectedIdentifier) { text in
         var expected = text
-        return desktop_applications_bundle_can_open(bytes, length, &expected) == 1
+        return desktop_applications_bundle_can_open(path.data, path.length, &expected) == 1
       }
-    }
+    } ?? false
   }
 
-  package struct ResourceProbe: Decodable, Sendable {
+  package struct ResourceProbe: Sendable {
     package let revision: String
     package let info: [String: String]?
 
@@ -86,12 +110,48 @@ package enum ApplicationBundlePolicy {
     }
   }
 
-  package static func resourceProbe(atPath path: [UInt8], includeIcon: Bool) -> ResourceProbe? {
-    struct Request: Encodable {
-      let kind = "resourceProbe"
-      let path: [UInt8]
-      let includeIcon: Bool
+  package static func resourceProbe(at url: URL, includeIcon: Bool) -> ResourceProbe? {
+    withBundlePath(url) { path -> ResourceProbe? in
+      var probe: ResourceProbe?
+      withUnsafeMutablePointer(to: &probe) { output in
+        desktop_applications_bundle_probe(path, includeIcon ? 1 : 0, output) { context, view in
+          if let revision = ApplicationBundlePolicy.copyText(view.revision) {
+            context?.assumingMemoryBound(to: ResourceProbe?.self).pointee = ResourceProbe(
+              revision: revision, info: ApplicationBundlePolicy.copyMetadata(view))
+          }
+        }
+      }
+      return probe
+    } ?? nil
+  }
+
+  private static func withBundlePath<Value>(
+    _ url: URL, _ body: (DesktopApplicationsResourceText) -> Value
+  ) -> Value? {
+    guard url.isFileURL, NativeCore.isCompatible else { return nil }
+    return url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { return nil }
+      return body(
+        DesktopApplicationsResourceText(
+          data: UnsafeRawPointer(path).assumingMemoryBound(to: UInt8.self), length: strlen(path)))
     }
-    return try? NativeCore.query(5, Request(path: path, includeIcon: includeIcon))
+  }
+
+  private static func copyMetadata(_ view: DesktopApplicationsBundleResourceView)
+    -> [String: String]?
+  {
+    guard let metadata = view.metadata else { return nil }
+    var result = [String: String]()
+    for entry in UnsafeBufferPointer(start: metadata, count: view.metadata_length) {
+      if let key = copyText(entry.key), let value = copyText(entry.value) {
+        result[key] = value
+      }
+    }
+    return result
+  }
+
+  private static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
+    guard let data = text.data else { return nil }
+    return String(decoding: UnsafeBufferPointer(start: data, count: text.length), as: UTF8.self)
   }
 }
