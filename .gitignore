@@ -4,19 +4,12 @@
 /.swiftpm/
 /.native-build/
 /Artifacts/
-/bindings/dotnet/**/bin/
-/bindings/dotnet/**/obj/
-/bindings/dotnet/runtimes/
 __pycache__/
 .DS_Store
 *.xcresult
 /build/
 /fixtures/**/.build/
 /fixtures/**/.swiftpm/
-/fixtures/acceptance/windows/dotnet/bin/
-/fixtures/acceptance/windows/dotnet/obj/
-/fixtures/windows/bin/
-/fixtures/windows/obj/
 /fixtures/**/windows/target/
 
 # Generated C declarations
