@@ -283,9 +283,10 @@ deployment target and packaged output hashes. The distribution check archives th
 generated framework with `Artifacts/native-build.json` for its verified source.
 
 The build gathers registry notices from the archives pinned in `Cargo.lock`.
-Manually retained notices and Rust runtime provenance live under `ThirdParty/`.
-The build verifies the Rust standard library HTML from the pinned compiler
-against that provenance.
+Dependency-specific originals live under `ThirdParty/`. The pinned SDK Tooling
+package provides the Rust runtime notices and provenance for the release in
+`rust-toolchain.toml`. The build verifies the standard library HTML from the
+selected compiler against that provenance.
 The framework includes the original notice bodies in `Resources/ThirdPartyNotices.txt`.
 
 ### Repository layout
