@@ -23,13 +23,13 @@ commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
+  ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers"],
 ]
 
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
-  ["sdk-tooling", "python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  ["sdk-tooling", "python", "-m", "distribution.verify_windows"],
+  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
+  ["python", "-m", "distribution.verify_windows"],
 ]
