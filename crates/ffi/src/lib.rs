@@ -1,13 +1,15 @@
-//! Owned JSON results keep foreign ownership and failure handling explicit.
+//! Native C interfaces for application identity, bundle queries and resources.
 use desktop_applications::{
-    ApplicationIdentifier, ApplicationLaunchPlan, ApplicationSnapshot, RegistrationFailure,
-    RegistrationFallback, plan_application_launch, select_display_name,
+    ApplicationLaunchPlan, RegistrationFailure, RegistrationFallback, plan_application_launch,
+    select_display_name,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use std::panic::catch_unwind;
 #[cfg(target_os = "macos")]
 mod bundle_metadata;
+mod identity;
 mod resource_cache;
+pub use identity::*;
 pub use resource_cache::*;
 
 #[cfg(test)]
@@ -17,7 +19,7 @@ pub struct Buffer(Vec<u8>);
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 10u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 11u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {
@@ -63,13 +65,6 @@ pub unsafe extern "C" fn desktop_applications_bundle_can_open(
         let _ = (path, path_length, expected_identifier);
         0
     }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Target {
-    expected: ApplicationSnapshot,
-    actual: ApplicationSnapshot,
 }
 
 #[derive(Deserialize)]
@@ -134,26 +129,13 @@ impl BundleQuery {
 
 fn query(operation: u32, input: &[u8]) -> Buffer {
     match operation {
-        1 => process_request(input, |id: ApplicationIdentifier| {
-            id.into_normalized().map_err(|e| format!("{e:?}"))
-        }),
-        2 => process_request(input, |target: Target| {
-            Ok(desktop_applications::validate_target(&target.expected, &target.actual).err())
-        }),
-        5 => process_request(input, |query: BundleQuery| Ok(query.reply())),
+        5 => response(
+            serde_json::from_slice::<BundleQuery>(input)
+                .map(BundleQuery::reply)
+                .map_err(|error| error.to_string()),
+        ),
         _ => response::<()>(Err("Unknown operation".into())),
     }
-}
-
-fn process_request<Input: DeserializeOwned, Output: Serialize>(
-    input: &[u8],
-    operation: impl FnOnce(Input) -> Result<Output, String>,
-) -> Buffer {
-    response(
-        serde_json::from_slice(input)
-            .map_err(|error| error.to_string())
-            .and_then(operation),
-    )
 }
 
 fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
@@ -170,8 +152,7 @@ fn response<T: Serialize>(result: Result<T, String>) -> Buffer {
     Buffer(serde_json::to_vec(&value).expect("serializable response"))
 }
 
-/// Operations: identifier normalization (1), recorded-target validation (2),
-/// and bundle launch, fresh metadata, installed resources, and display name queries (5).
+/// Bundle launch, fresh metadata, installed resources and display name queries (5).
 ///
 /// Input is UTF-8 JSON, at most 8 MiB. The owned result contains either `value`
 /// or `error`. Null indicates null/oversized input or a caught panic.

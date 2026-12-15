@@ -20,22 +20,66 @@ static DesktopApplicationsResourceText text(const char *value) {
     return (DesktopApplicationsResourceText){(const uint8_t *)value, strlen(value)};
 }
 
+static void check_target_identity(void) {
+    // U+2003 and U+3000 are trimmed as Unicode whitespace. The decomposed
+    // accent must keep its exact spelling when checking the captured process.
+    const char padded[] = "\xe2\x80\x83" "com.Example.Cafe\xcc\x81" "\xe3\x80\x80";
+    const char trimmed[] = "com.Example.Cafe\xcc\x81";
+    DesktopApplicationsResourceIdentifier identifier = {0, text(padded)};
+    DesktopApplicationsIdentifierRange range =
+        desktop_applications_normalize_identifier(identifier);
+    assert(range.status == DesktopApplicationsValidationStatus_Success);
+    assert(range.offset == 3 && range.length == sizeof trimmed - 1);
+    assert(memcmp(identifier.value.data + range.offset, trimmed, range.length) == 0);
+
+    DesktopApplicationsResourceIdentifier live_identifier = {0, text(trimmed)};
+    DesktopApplicationsTargetView expected = {42, 100, 0, &identifier};
+    DesktopApplicationsTargetView actual = {42, 100, 0, &live_identifier};
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_Success);
+    live_identifier.value = text("com.Example.Caf\xc3\xa9");
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_IdentifierMismatch);
+    actual.identifier = NULL;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_IdentifierUnavailable);
+    actual.start_time = 101;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_TargetChanged);
+    actual.terminated = 1;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_Terminated);
+    actual.process_id = 0;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_InvalidProcessId);
+    actual.process_id = 42;
+    actual.start_time = 0;
+    actual.terminated = 0;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_IdentityUnavailable);
+    actual.terminated = 2;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_InvalidInput);
+
+    const uint8_t invalid_utf8[] = {0xff};
+    identifier.value = (DesktopApplicationsResourceText){invalid_utf8, sizeof invalid_utf8};
+    assert(desktop_applications_normalize_identifier(identifier).status ==
+           DesktopApplicationsValidationStatus_InvalidInput);
+    actual.terminated = 0;
+    actual.start_time = expected.start_time;
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_InvalidInput);
+    identifier.value = (DesktopApplicationsResourceText){NULL, 0};
+    assert(desktop_applications_normalize_identifier(identifier).status ==
+           DesktopApplicationsValidationStatus_InvalidIdentifier);
+    assert(desktop_applications_validate_target(expected, actual) ==
+           DesktopApplicationsValidationStatus_InvalidIdentifier);
+}
+
 int main(void) {
     assert(desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION);
+    check_target_identity();
     char response[RESPONSE_CAPACITY];
-    const char identifier[] = "{\"kind\":\"bundle\",\"value\":\" com.Example.Fixture \"}";
-    copy_response(desktop_applications_query(1, (const uint8_t *)identifier, sizeof identifier - 1),
-                  response);
-    assert(strstr(response, "\"value\":\"com.Example.Fixture\"") != NULL);
-
-    const char stale_target[] = "{\"expected\":{\"identity\":{\"processId\":42,\"startTime\":100},"
-                                "\"identifier\":null,\"displayName\":null,\"terminated\":false},"
-                                "\"actual\":{\"identity\":{\"processId\":42,\"startTime\":101},"
-                                "\"identifier\":null,\"displayName\":null,\"terminated\":false}}";
-    copy_response(
-        desktop_applications_query(2, (const uint8_t *)stale_target, sizeof stale_target - 1),
-        response);
-    assert(strcmp(response, "{\"value\":\"targetChanged\"}") == 0);
 
     const char launch[] = "{\"kind\":\"launch\",\"target\":\"Example.APP\"}";
     copy_response(desktop_applications_query(5, (const uint8_t *)launch, sizeof launch - 1),

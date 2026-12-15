@@ -11,8 +11,14 @@ documentation_style = "c99"
 
 [export.rename]
 Buffer = "DesktopApplicationsBuffer"
+IdentifierRange = "DesktopApplicationsIdentifierRange"
 ResourceCache = "DesktopApplicationsResourceCache"
 ResourceIdentifier = "DesktopApplicationsResourceIdentifier"
 ResourceIdentity = "DesktopApplicationsResourceIdentity"
 ResourceResolution = "DesktopApplicationsResourceResolution"
 ResourceText = "DesktopApplicationsResourceText"
+TargetView = "DesktopApplicationsTargetView"
+ValidationStatus = "DesktopApplicationsValidationStatus"
+
+[enum]
+prefix_with_name = true

@@ -91,7 +91,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 10 and generates `desktop_applications.h`.
+The [Rust FFI](crates/ffi/src/lib.rs) defines macOS ABI 11 and generates `desktop_applications.h`.
 Keep headers and native binaries from one SDK build. JSON inputs
 are UTF-8, at most 8 MiB, and must remain readable for their declared
 lengths; a null/length check cannot establish arbitrary pointer validity.
@@ -100,6 +100,12 @@ lengths; a null/length check cannot establish arbitrary pointer validity.
 when no result owner can be returned. Null indicates rejected null or oversized
 input, or a caught native panic. A nonnull result contains either a `value` or
 an `error` JSON property.
+
+`desktop_applications_normalize_identifier` returns the byte range of the
+normalized identifier within the caller's UTF-8 input.
+`desktop_applications_validate_target` takes two typed process views and
+returns a validation status. Both borrow input only for the call and replace
+the old identifier and process validation JSON operations.
 
 `desktop_applications_buffer_data` borrows bytes from its result owner. Copy them
 before calling `desktop_applications_buffer_free`, and free each nonnull owner

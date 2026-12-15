@@ -25,7 +25,8 @@ impl IdentifierKind {
         }
     }
 
-    fn normalized_value(self, value: &str) -> Result<&str, ValidationError> {
+    /// Validates the original UTF-8 and borrows the normalized spelling.
+    pub fn normalized_value(self, value: &str) -> Result<&str, ValidationError> {
         let value = self.normalized_spelling(value);
         if value.is_empty() || value.chars().any(char::is_control) {
             return Err(ValidationError::InvalidIdentifier);
@@ -117,6 +118,55 @@ pub enum ValidationError {
     DuplicateProcess,
 }
 
+/// The metadata required to recheck a recorded application before an effect.
+#[derive(Debug, Clone, Copy)]
+pub struct ApplicationTarget<'a> {
+    pub identity: ProcessIdentity,
+    pub identifier: Option<(IdentifierKind, &'a str)>,
+    pub terminated: bool,
+}
+
+impl<'a> From<&'a ApplicationSnapshot> for ApplicationTarget<'a> {
+    fn from(snapshot: &'a ApplicationSnapshot) -> Self {
+        Self {
+            identity: snapshot.identity,
+            identifier: snapshot
+                .identifier
+                .as_ref()
+                .map(ApplicationIdentifier::parts),
+            terminated: snapshot.terminated,
+        }
+    }
+}
+
+impl ApplicationTarget<'_> {
+    /// Rechecks identity using the same policy as the owned snapshot API.
+    pub fn validate_against(self, actual: Self) -> Result<(), ValidationError> {
+        if self.identity.process_id == 0 || actual.identity.process_id == 0 {
+            return Err(ValidationError::InvalidProcessId);
+        }
+        if self.terminated || actual.terminated {
+            return Err(ValidationError::Terminated);
+        }
+        self.identity.validate()?;
+        actual.identity.validate()?;
+        if self.identity != actual.identity {
+            return Err(ValidationError::TargetChanged);
+        }
+        if let Some((kind, value)) = self.identifier {
+            let expected = kind.normalized_value(value)?;
+            let (actual_kind, actual_value) = actual
+                .identifier
+                .ok_or(ValidationError::IdentifierUnavailable)?;
+            let actual = actual_kind.normalized_value(actual_value)?;
+            if kind != actual_kind || expected != actual {
+                return Err(ValidationError::IdentifierMismatch);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Rechecks recorded identity before an OS adapter requests an effect. Adapters
 /// must also retain/revalidate their native resource; this check is not atomic
 /// with an OS operation and does not turn a PID into a durable process handle.
@@ -124,29 +174,7 @@ pub fn validate_target(
     expected: &ApplicationSnapshot,
     actual: &ApplicationSnapshot,
 ) -> Result<(), ValidationError> {
-    if expected.identity.process_id == 0 || actual.identity.process_id == 0 {
-        return Err(ValidationError::InvalidProcessId);
-    }
-    if expected.terminated || actual.terminated {
-        return Err(ValidationError::Terminated);
-    }
-    expected.identity.validate()?;
-    actual.identity.validate()?;
-    if expected.identity != actual.identity {
-        return Err(ValidationError::TargetChanged);
-    }
-    if let Some(expected_identifier) = &expected.identifier {
-        let expected_value = expected_identifier.normalized_value()?;
-        let actual_identifier = actual
-            .identifier
-            .as_ref()
-            .ok_or(ValidationError::IdentifierUnavailable)?;
-        let actual_value = actual_identifier.normalized_value()?;
-        if expected_identifier.kind != actual_identifier.kind || expected_value != actual_value {
-            return Err(ValidationError::IdentifierMismatch);
-        }
-    }
-    Ok(())
+    ApplicationTarget::from(expected).validate_against(actual.into())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

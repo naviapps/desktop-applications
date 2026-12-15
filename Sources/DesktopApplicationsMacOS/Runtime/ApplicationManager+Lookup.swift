@@ -69,7 +69,11 @@ extension ApplicationManager {
     }
     do {
       switch try snapshot.validationError(
-        against: ApplicationSnapshot(runningApplication: application))
+        against: ApplicationSnapshot(
+          processIdentifier: application.processIdentifier,
+          bundleIdentifier: application.bundleIdentifier,
+          isTerminated: application.isTerminated,
+          startTime: application.startTime))
       {
       case nil: break
       case .invalidProcessID: return .failure(.invalidProcessIdentifier)

@@ -51,7 +51,7 @@ pub struct ResourceIdentifier {
 impl ResourceIdentifier {
     /// # Safety
     /// The referenced value bytes remain immutable for the borrow.
-    unsafe fn parts(&self) -> Result<(IdentifierKind, &str), i32> {
+    pub(super) unsafe fn parts(&self) -> Result<(IdentifierKind, &str), i32> {
         let kind = match self.kind {
             0 => IdentifierKind::Bundle,
             1 => IdentifierKind::Executable,

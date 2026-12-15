@@ -74,7 +74,7 @@ public final class ApplicationResourceCache<Value> {
     ) { evicted in
       let count: Int32
       if let identifier {
-        count = withResourceIdentifier(identifier) { identifier in
+        count = identifier.withNativeIdentifier { identifier in
           var identifier = identifier
           return desktop_applications_resource_cache_invalidate(
             owner, &identifier, evicted.baseAddress, evicted.count)
@@ -91,10 +91,10 @@ public final class ApplicationResourceCache<Value> {
   private func resolve(_ identity: ApplicationResourceIdentity)
     -> DesktopApplicationsResourceResolution
   {
-    withResourceIdentifier(identity.identifier) { identifier in
-      withResourceText(identity.location) { location in
-        withResourceText(identity.revision) { revision in
-          withResourceText(identity.variant) { variant in
+    identity.identifier.withNativeIdentifier { identifier in
+      withNativeText(identity.location) { location in
+        withNativeText(identity.revision) { revision in
+          withNativeText(identity.variant) { variant in
             var resource = DesktopApplicationsResourceIdentity(
               identifier: identifier, location: location, revision: revision, variant: variant)
             return desktop_applications_resource_cache_resolve(owner, &resource)
@@ -133,28 +133,5 @@ public final class ApplicationResourceCache<Value> {
     case 1: true
     default: throw DesktopApplicationsError.nativeFailure
     }
-  }
-}
-
-private func withResourceText<Result>(
-  _ text: String, _ body: (DesktopApplicationsResourceText) -> Result
-) -> Result {
-  var text = text
-  return text.withUTF8 {
-    body(DesktopApplicationsResourceText(data: $0.baseAddress, length: $0.count))
-  }
-}
-
-private func withResourceIdentifier<Result>(
-  _ identifier: ApplicationIdentifier, _ body: (DesktopApplicationsResourceIdentifier) -> Result
-) -> Result {
-  let kind: UInt32 =
-    switch identifier.kind {
-    case .bundle: 0
-    case .executable: 1
-    case .appUserModel: 2
-    }
-  return withResourceText(identifier.value) {
-    body(DesktopApplicationsResourceIdentifier(kind: kind, value: $0))
   }
 }

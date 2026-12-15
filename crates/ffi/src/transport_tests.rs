@@ -66,16 +66,15 @@ fn verify_admission(
 
 #[test]
 fn query_admission_keeps_result_owners_independent() {
-    let identifier = br#"{"kind":"bundle","value":" com.example.app "}"#;
-    let expected = json!({"value": {"kind": "bundle", "value": "com.example.app"}});
+    let request = br#"{"kind":"displayName","candidates":[" ","Example"]}"#;
+    let expected = json!({"value": "Example"});
     let exact_limit = verify_admission(
-        |input, length| unsafe { desktop_applications_query(1, input, length) },
-        identifier,
+        |input, length| unsafe { desktop_applications_query(5, input, length) },
+        request,
         &expected,
     );
-    let resource = OwnedBuffer::new(unsafe {
-        desktop_applications_query(1, identifier.as_ptr(), identifier.len())
-    });
+    let resource =
+        OwnedBuffer::new(unsafe { desktop_applications_query(5, request.as_ptr(), request.len()) });
     assert_ne!(exact_limit.0, resource.0);
     assert_eq!(exact_limit.json(), expected);
     drop(exact_limit);
@@ -97,37 +96,13 @@ fn query_value(operation: u32, request: &[u8]) -> Value {
 }
 
 #[test]
-fn application_queries_keep_wire_validation_and_nullable_success() {
-    for (request, message) in [
-        (
-            br#"{"kind":"bundle","value":"a","value":"b"}"#.as_slice(),
-            "duplicate field",
-        ),
-        (
-            br#"{"kind":"bundle","value":"a","extra":0}"#,
-            "unknown field",
-        ),
-    ] {
-        assert!(
-            query_value(1, request)["error"]
-                .as_str()
-                .unwrap()
-                .contains(message)
-        );
-    }
-    for operation in [3, 4, 10, 11, 12, 13, 14, 15, 99] {
+fn retired_and_unknown_json_operations_are_rejected() {
+    for operation in [1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 99] {
         assert_eq!(
             query_value(operation, b"{}"),
             json!({"error": "Unknown operation"})
         );
     }
-
-    let snapshot = json!({
-        "identity": {"processId": 40, "startTime": 100},
-        "terminated": false,
-    });
-    let validated = json!({"expected": snapshot, "actual": snapshot}).to_string();
-    assert_eq!(query_value(2, validated.as_bytes()), json!({"value": null}));
 }
 
 #[test]

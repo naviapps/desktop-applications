@@ -2,12 +2,16 @@ import CDesktopApplications
 import Foundation
 
 enum NativeCore {
-  static func query<Input: Encodable, Output: Decodable>(
-    _ operation: UInt32, _ input: Input
-  ) throws -> Output {
+  static func requireABI() throws {
     guard desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION else {
       throw DesktopApplicationsError.nativeFailure
     }
+  }
+
+  static func query<Input: Encodable, Output: Decodable>(
+    _ operation: UInt32, _ input: Input
+  ) throws -> Output {
+    try requireABI()
     return try request(input) { bytes, count in
       desktop_applications_query(operation, bytes, count)
     }

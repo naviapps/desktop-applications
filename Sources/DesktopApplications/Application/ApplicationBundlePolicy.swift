@@ -69,10 +69,8 @@ package enum ApplicationBundlePolicy {
       guard let expectedIdentifier else {
         return desktop_applications_bundle_can_open(bytes, length, nil) == 1
       }
-      var identifier = expectedIdentifier
-      return identifier.withUTF8 { text in
-        var expected = DesktopApplicationsResourceText(
-          data: text.baseAddress, length: text.count)
+      return withNativeText(expectedIdentifier) { text in
+        var expected = text
         return desktop_applications_bundle_can_open(bytes, length, &expected) == 1
       }
     }
