@@ -53,8 +53,7 @@ public final class ApplicationResources {
     guard let identifier = try? ApplicationIdentifier(kind: .bundle, value: bundleIdentifier) else {
       return nil
     }
-    let runningNames = dependencies.runningDisplayNames(identifier.value)
-    if let name = ApplicationBundlePolicy.displayName(from: runningNames) { return name }
+    if let name = dependencies.runningDisplayName(identifier.value) { return name }
     let resource = resource(for: identifier, variant: "displayName") { url, info in
       dependencies.displayName(url, info).map(Resource.displayName)
     }
@@ -154,7 +153,7 @@ private func invalidateObservedResources(
 
 @MainActor
 struct ApplicationResourcesDependencies {
-  var runningDisplayNames: (String) -> [String?]
+  var runningDisplayName: (String) -> String?
   var installedApplicationURL: (String) -> URL?
   var displayName: (URL, ApplicationBundlePolicy.InstalledInfo) -> String?
   var icon: (URL) -> NSImage?
@@ -163,8 +162,8 @@ struct ApplicationResourcesDependencies {
 
   static func live(workspace: NSWorkspace) -> Self {
     Self(
-      runningDisplayNames: {
-        NativeApplicationRuntime.names(.bundleDisplayNames, in: workspace, bundleIdentifier: $0)
+      runningDisplayName: {
+        NativeApplicationRuntime.name(.bundleDisplayName, in: workspace, bundleIdentifier: $0)
       },
       installedApplicationURL: {
         NativeApplicationRuntime.installedApplicationURL(in: workspace, bundleIdentifier: $0)

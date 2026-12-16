@@ -5,7 +5,7 @@ use std::{
     panic::{UnwindSafe, catch_unwind},
 };
 
-use desktop_applications::ApplicationSnapshot;
+use desktop_applications::{ApplicationSnapshot, select_display_name};
 use desktop_applications_macos::{
     DEFAULT_APPLICATION_SEARCH_DIRECTORIES, NSApplicationActivationPolicy, NSRunningApplication,
     NSWorkspace, current_application, current_running_application, frontmost_application,
@@ -234,9 +234,11 @@ pub extern "C" fn desktop_applications_macos_visit_default_search_directories(
     }
 }
 
-/// Visits the live frontmost bundle identifier (0) or running display names
-/// for a supplied bundle identifier (1). A missing display name is a null
-/// view. Missing frontmost metadata produces no callback.
+/// Visits the live frontmost bundle identifier (0), every running display name
+/// for the supplied bundle identifier (1), or the first usable running display
+/// name in native order (2). Query 1 visits missing names as null views. Query 2
+/// skips missing and blank names and names larger than 8 MiB in UTF-8. Queries 0
+/// and 2 produce no callback when no matching value is available.
 /// # Safety
 /// The frontmost query takes a null or live NSWorkspace pointer on the main
 /// thread. Nonempty bundle identifier bytes must stay readable until return.
@@ -260,19 +262,60 @@ pub unsafe extern "C" fn desktop_applications_macos_visit_names(
                 visit(context, text(Some(&value)));
             }
         }
-        1 if identifier.length <= MAX_REQUEST_BYTES => {
+        1 | 2 if identifier.length <= MAX_REQUEST_BYTES => {
             let lookup = || {
                 let identifier = unsafe { identifier.as_str().ok()? };
                 Some(running_display_names_with_bundle_identifier(identifier))
             };
             if let Ok(Some(values)) = catch_unwind(lookup) {
-                for value in values {
-                    visit(context, text(value.as_deref()));
+                if query == 2 {
+                    if let Some(value) = selected_running_display_name(values) {
+                        visit(context, text(Some(&value)));
+                    }
+                } else {
+                    for value in values {
+                        visit(context, text(value.as_deref()));
+                    }
                 }
             }
         }
         _ => {}
     }
+}
+
+fn selected_running_display_name(values: Vec<Option<String>>) -> Option<String> {
+    select_display_name(
+        values
+            .into_iter()
+            .map(|value| value.filter(|name| name.len() <= MAX_REQUEST_BYTES)),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn running_name_selection_preserves_order_spelling_and_byte_limit() {
+    let oversized = "é".repeat(MAX_REQUEST_BYTES / 2 + 1);
+    let recorded = " Cafe\u{301}\0 \n";
+    assert_eq!(
+        selected_running_display_name(vec![
+            None,
+            Some("\u{200b}\t".into()),
+            Some(oversized),
+            Some(recorded.into()),
+            Some("Another running copy".into()),
+        ])
+        .as_deref(),
+        Some(recorded)
+    );
+    let limit = "é".repeat(MAX_REQUEST_BYTES / 2);
+    assert_eq!(
+        selected_running_display_name(vec![Some(limit)]).map(|name| name.len()),
+        Some(MAX_REQUEST_BYTES)
+    );
+    assert_eq!(
+        selected_running_display_name(vec![None, Some("".into())]),
+        None
+    );
 }
 
 /// Reads a native snapshot, including a terminated record for lifecycle events.

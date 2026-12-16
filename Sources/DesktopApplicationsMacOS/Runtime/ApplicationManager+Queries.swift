@@ -57,7 +57,7 @@ extension ApplicationManager {
 
   /// Returns the recorded bundle identifier of the current live frontmost application.
   public func frontmostApplicationBundleIdentifier() -> String? {
-    NativeApplicationRuntime.names(.frontmostBundleIdentifier, in: workspace).first ?? nil
+    NativeApplicationRuntime.name(.frontmostBundleIdentifier, in: workspace)
   }
 
   /// Returns the installed application URL matching the bundle identifier.

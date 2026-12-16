@@ -3,16 +3,6 @@ import Darwin
 import Foundation
 
 package enum ApplicationBundlePolicy {
-  package static func displayName(from candidates: [String?]) -> String? {
-    guard NativeCore.isCompatible else { return nil }
-    for case let candidate? in candidates {
-      if withNativeText(candidate, desktop_applications_bundle_name_is_usable) == 1 {
-        return candidate
-      }
-    }
-    return nil
-  }
-
   package struct InstalledInfo: Sendable {
     package let bundleIdentifier: String?
     package let displayName: String?

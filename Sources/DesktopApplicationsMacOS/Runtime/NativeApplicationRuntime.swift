@@ -14,7 +14,7 @@ enum NativeApplicationRuntime {
 
   enum NameQuery: UInt32 {
     case frontmostBundleIdentifier = 0
-    case bundleDisplayNames = 1
+    case bundleDisplayName = 2
   }
 
   enum Control: UInt32 {
@@ -114,34 +114,35 @@ enum NativeApplicationRuntime {
     }
   }
 
-  static func names(
+  static func name(
     _ query: NameQuery, in workspace: NSWorkspace, bundleIdentifier: String = ""
-  ) -> [String?] {
-    withObject(workspace) { workspace in
+  ) -> String? {
+    guard isCompatible else { return nil }
+    return withObject(workspace) { workspace in
       withText(bundleIdentifier) { identifier in
-        readTextValues {
-          desktop_applications_macos_visit_names(workspace, query.rawValue, identifier, $0, $1)
+        var name: String?
+        withUnsafeMutablePointer(to: &name) { output in
+          desktop_applications_macos_visit_names(workspace, query.rawValue, identifier, output) {
+            context, view in
+            context?.assumingMemoryBound(to: String?.self).pointee =
+              NativeApplicationRuntime.copyText(view)
+          }
         }
+        return name
       }
     }
   }
 
   static var defaultSearchDirectories: [String] {
-    readTextValues(desktop_applications_macos_visit_default_search_directories).compactMap { $0 }
-  }
-
-  private static func readTextValues(
-    _ read: (UnsafeMutableRawPointer, DesktopApplicationsMacosTextVisitor) -> Void
-  ) -> [String?] {
     guard isCompatible else { return [] }
-    var values: [String?] = []
-    withUnsafeMutablePointer(to: &values) { output in
-      read(output) { context, view in
-        context?.assumingMemoryBound(to: [String?].self).pointee.append(
-          NativeApplicationRuntime.copyText(view))
+    var directories: [String] = []
+    withUnsafeMutablePointer(to: &directories) { output in
+      desktop_applications_macos_visit_default_search_directories(output) { context, view in
+        guard let context, let directory = NativeApplicationRuntime.copyText(view) else { return }
+        context.assumingMemoryBound(to: [String].self).pointee.append(directory)
       }
     }
-    return values
+    return directories
   }
 
   private static func readSnapshots(
