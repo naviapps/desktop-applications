@@ -22,7 +22,7 @@ func wait(
   }
 }
 
-private final class OwnedApplicationRegistration: NSWorkspace, @unchecked Sendable {
+private final class OwnedApplicationRegistration: NSWorkspace {
   private let identifier: String
   private let application: URL
 

@@ -40,7 +40,7 @@ func applicationRuntime(notificationCenter: NotificationCenter) -> ApplicationMa
   ApplicationManager(workspace: EventWorkspace(notificationCenter: notificationCenter))
 }
 
-private final class EventWorkspace: NSWorkspace, @unchecked Sendable {
+private final class EventWorkspace: NSWorkspace {
   private let center: NotificationCenter
 
   init(notificationCenter: NotificationCenter) {

@@ -24,7 +24,7 @@ class FixtureApplication: NSRunningApplication, @unchecked Sendable {
   }
 }
 
-final class RegistrationWorkspace: NSWorkspace, @unchecked Sendable {
+final class RegistrationWorkspace: NSWorkspace {
   private let bundleIdentifier: String
   private let preferred: URL?
   private let registered: [URL]

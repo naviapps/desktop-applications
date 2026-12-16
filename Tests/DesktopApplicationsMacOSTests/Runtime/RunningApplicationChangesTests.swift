@@ -124,7 +124,7 @@ private func destroyRunningChangesProbe(_ context: UnsafeMutableRawPointer?) {
   Unmanaged<RunningChangesProbe>.fromOpaque(context).takeRetainedValue().destroy()
 }
 
-private final class WorkspaceFixture: NSWorkspace, @unchecked Sendable {
+private final class WorkspaceFixture: NSWorkspace {
   private let applications = Mutex([NSRunningApplication]())
 
   override var runningApplications: [NSRunningApplication] { applications.withLock { $0 } }

@@ -120,7 +120,7 @@ final class ApplicationManagerQueryTests: XCTestCase {
   }
 }
 
-private final class RunningApplicationWorkspace: NSWorkspace, @unchecked Sendable {
+private final class RunningApplicationWorkspace: NSWorkspace {
   private let applications: [NSRunningApplication]
   private let frontmost: NSRunningApplication?
 

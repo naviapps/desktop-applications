@@ -76,7 +76,7 @@ final class RunningApplicationInstanceTests: XCTestCase {
   }
 }
 
-private final class InstanceWorkspace: NSWorkspace, @unchecked Sendable {
+private final class InstanceWorkspace: NSWorkspace {
   private let frontmost = Mutex<NSRunningApplication?>(nil)
 
   override var frontmostApplication: NSRunningApplication? { frontmost.withLock { $0 } }
