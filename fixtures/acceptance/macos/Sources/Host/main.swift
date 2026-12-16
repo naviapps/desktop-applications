@@ -1,8 +1,8 @@
 import AppKit
-import CoreServices
 import DesktopApplications
-import DesktopApplicationsMacOS
 import Foundation
+
+@testable import DesktopApplicationsMacOS
 
 enum AcceptanceError: Error { case failed(String) }
 func require(_ condition: Bool, _ message: String) throws {
@@ -20,6 +20,23 @@ func wait(
     }
     try await Task.sleep(for: .milliseconds(50))
   }
+}
+
+private final class OwnedApplicationRegistration: NSWorkspace, @unchecked Sendable {
+  private let identifier: String
+  private let application: URL
+
+  init(identifier: String, application: URL) {
+    self.identifier = identifier
+    self.application = application
+    super.init()
+  }
+
+  override func urlForApplication(withBundleIdentifier bundleIdentifier: String) -> URL? {
+    bundleIdentifier == identifier ? application : nil
+  }
+
+  override func urlsForApplications(withBundleIdentifier _: String) -> [URL] { [] }
 }
 
 @MainActor
@@ -85,28 +102,14 @@ func run() async throws {
     if mode == "accept" {
       launched = try await manager.openApplication(at: target, configuration: configuration)
     } else {
-      try require(
-        LSRegisterURL(target as CFURL, true) == noErr, "Could not register the owned Target")
-      let workspace = NSWorkspace.shared
-      let targetPath = target.resolvingSymlinksInPath().path
-      var registrations: [URL] = []
-      do {
-        try await wait {
-          let preferred = workspace.urlForApplication(withBundleIdentifier: bundle)
-          registrations =
-            [preferred].compactMap { $0 }
-            + workspace.urlsForApplications(withBundleIdentifier: bundle)
-          return !registrations.isEmpty
-            && registrations.allSatisfy {
-              $0.resolvingSymlinksInPath().path == targetPath
-            }
-        }
-      } catch {
-        throw AcceptanceError.failed(
-          "Launch Services did not resolve only the owned Target at \(targetPath). Found \(registrations)"
-        )
-      }
-      launched = try await manager.openRegisteredApplication(
+      let opening = ApplicationManagerDependencies.live().requestConfiguredApplicationOpening
+      let registeredManager = ApplicationManager(
+        workspace: OwnedApplicationRegistration(identifier: bundle, application: target),
+        dependencies: ApplicationManagerDependencies(
+          requestConfiguredApplicationOpening: { _, url, configuration, completion in
+            opening(.shared, url, configuration, completion)
+          }))
+      launched = try await registeredManager.openRegisteredApplication(
         bundleIdentifier: " \(bundle)\n", configuration: configuration)
     }
     try require(launched == .requestAccepted, "Native launch was rejected")

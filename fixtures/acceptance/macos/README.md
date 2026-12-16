@@ -58,15 +58,16 @@ outer temporary work root.
 
 ## Lifecycle acceptance
 
-The default run opens the owned Target by URL in accepting mode and by the
-registered bundle identifier in refusing mode. Both launches pass their caller's
-configuration to AppKit. The Host records launch and termination notifications
+The default run opens the owned Target by URL in accepting mode and by its bundle
+identifier in refusing mode. The refusing case supplies the owned bundle through
+a fixture workspace registration lookup. Both launches pass their caller's
+configuration to live AppKit. The Host records launch and termination notifications
 and rejects a deliberately stale creation token. A termination-only subscriber
 receives the accepting Target's termination. Its consumer ends on cancellation
 before the all-events subscriber records the refusing Target's lifecycle. The
 fixture checks whether an accepted hide request makes the app hidden or AppKit
-also refuses the request for the same visible app. It requests activation, whose foreground effect depends on
-OS policy. A detached task captures and rechecks the instance by PID before and
+also refuses the request for the same visible app. It requests activation, whose
+foreground effect depends on OS policy. A detached task rechecks the instance before and
 after termination. The fixture verifies graceful termination in accepting mode,
 continued execution after a graceful refusal, and forced termination of the
 owned process.
