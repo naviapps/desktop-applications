@@ -54,8 +54,8 @@ public final class ApplicationResources {
       return nil
     }
     if let name = dependencies.runningDisplayName(identifier.value) { return name }
-    let resource = resource(for: identifier, variant: "displayName") { url, info in
-      dependencies.displayName(url, info).map(Resource.displayName)
+    let resource = resource(for: identifier, variant: "displayName") { _, info in
+      info.displayName.map(Resource.displayName)
     }
     guard case .displayName(let name) = resource else { return nil }
     return name
@@ -92,7 +92,7 @@ public final class ApplicationResources {
 
   private func resource(
     for identifier: ApplicationIdentifier, variant: String, includeIcon: Bool = false,
-    load: (URL, ApplicationBundlePolicy.InstalledInfo) -> Resource?
+    load: (URL, ApplicationBundleDisplayName.InstalledInfo) -> Resource?
   ) -> Resource? {
     guard let url = dependencies.installedApplicationURL(identifier.value) else {
       invalidate(bundleIdentifier: identifier.value)
@@ -101,7 +101,7 @@ public final class ApplicationResources {
     let probe = dependencies.resourceProbe(url, includeIcon)
     var detectedReplacement = false
     func loadRegisteredResource() -> Resource? {
-      let info: ApplicationBundlePolicy.InstalledInfo
+      let info: ApplicationBundleDisplayName.InstalledInfo
       if includeIcon, let probe {
         info = .init(bundleIdentifier: probe.bundleIdentifier)
       } else {
@@ -155,10 +155,9 @@ private func invalidateObservedResources(
 struct ApplicationResourcesDependencies {
   var runningDisplayName: (String) -> String?
   var installedApplicationURL: (String) -> URL?
-  var displayName: (URL, ApplicationBundlePolicy.InstalledInfo) -> String?
   var icon: (URL) -> NSImage?
-  var resourceProbe: (URL, Bool) -> ApplicationBundlePolicy.ResourceProbe?
-  var installedInfo: (URL, Bool) -> ApplicationBundlePolicy.InstalledInfo = { _, _ in .init() }
+  var resourceProbe: (URL, Bool) -> ApplicationBundleDisplayName.ResourceProbe?
+  var installedInfo: (URL, Bool) -> ApplicationBundleDisplayName.InstalledInfo = { _, _ in .init() }
 
   static func live(workspace: NSWorkspace) -> Self {
     Self(
@@ -168,15 +167,11 @@ struct ApplicationResourcesDependencies {
       installedApplicationURL: {
         NativeApplicationRuntime.installedApplicationURL(in: workspace, bundleIdentifier: $0)
       },
-      displayName: { url, info in
-        guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return info.displayName ?? url.deletingPathExtension().lastPathComponent
-      },
       icon: { url in
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
         return workspace.icon(forFile: url.path)
       },
-      resourceProbe: ApplicationBundlePolicy.resourceProbe(at:includeIcon:),
+      resourceProbe: ApplicationBundleDisplayName.resourceProbe(at:includeIcon:),
       installedInfo: ApplicationBundleDisplayName.installedInfo(at:includeIcon:)
     )
   }

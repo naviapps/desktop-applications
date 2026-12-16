@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 19 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 20 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -118,6 +118,9 @@ objects synchronously. Retain an object inside the visitor to keep using it
 after the call. `desktop_applications_macos_application_snapshot` visits recorded
 values for a supplied application. Copy its strings inside the visitor. Call
 workspace queries on the main thread with the workspace kept alive.
+`desktop_applications_macos_visit_bundle_info` reads metadata from a borrowed
+file URL. It resolves the display name and launch target for a selection and
+supports identifier-only reads for installed icons.
 
 The [macOS instance functions](crates/ffi/src/macos_instance.rs) return an owned
 record for rechecking a running process. Keep the record alive while rechecking

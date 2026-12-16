@@ -1,4 +1,4 @@
-//! Bounded macOS bundle metadata reads that bypass the NSBundle cache.
+//! Foundation bundle lookup and fresh, bounded reads of macOS bundle metadata.
 
 use crate::bundle_identifier_matches;
 use desktop_applications::{LaunchLookup, plan_application_launch, select_display_name};
@@ -71,6 +71,7 @@ pub fn lookup(path: &[u8], installed: bool) -> Metadata {
     }
 }
 
+#[derive(Default)]
 pub struct InstalledName {
     pub identifier: Option<String>,
     pub display_name: Option<String>,
@@ -91,6 +92,7 @@ pub fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName
     }
 }
 
+#[derive(Default)]
 pub struct SelectedBundle {
     pub identifier: Option<String>,
     pub display_name: Option<String>,
@@ -125,6 +127,105 @@ pub fn selected_bundle(path: &[u8], localization: Option<&[u8]>) -> SelectedBund
         display_name: display_name(names, localization),
         launch_lookup,
     }
+}
+
+pub struct SelectedBundleInfo {
+    pub identifier: Option<String>,
+    pub display_name: String,
+    pub launch_target: Option<String>,
+}
+
+/// Reads the selected file URL without consulting installed or running applications.
+pub fn selected_bundle_at_url(url: &NSURL) -> Option<SelectedBundleInfo> {
+    autoreleasepool(|_| {
+        if !url.isFileURL() {
+            return None;
+        }
+        let bundle = NSBundle::bundleWithURL(url)?;
+        let mut path = [0; libc::PATH_MAX as usize];
+        let mut localized = [0; libc::PATH_MAX as usize];
+        let selected = filesystem_path(url, &mut path)
+            .map(|path| {
+                selected_bundle(path.to_bytes(), localization_path(&bundle, &mut localized))
+            })
+            .unwrap_or_default();
+        let launch_target = match selected
+            .launch_lookup
+            .filter(|_| has_application_extension(url))
+        {
+            Some(LaunchLookup::Registered) => selected.identifier.clone(),
+            Some(LaunchLookup::Named) => url.path().map(|path| path.to_string()),
+            None => None,
+        };
+        Some(SelectedBundleInfo {
+            identifier: selected.identifier,
+            display_name: selected
+                .display_name
+                .unwrap_or_else(|| bundle_filename(url)),
+            launch_target,
+        })
+    })
+}
+
+/// Reads the current installation, using only the identifier when loading an icon.
+pub fn installed_name_at_url(url: &NSURL, identifier_only: bool) -> Option<InstalledName> {
+    autoreleasepool(|_| {
+        if !url.isFileURL() {
+            return None;
+        }
+        let mut path = [0; libc::PATH_MAX as usize];
+        let mut localized = [0; libc::PATH_MAX as usize];
+        let mut info = filesystem_path(url, &mut path)
+            .map(|path| {
+                if !identifier_only && let Some(bundle) = NSBundle::bundleWithURL(url) {
+                    return installed_name(
+                        path.to_bytes(),
+                        localization_path(&bundle, &mut localized),
+                    );
+                }
+                let plist = info_plist(Path::new(OsStr::from_bytes(path.to_bytes())));
+                let identifier = read(&plist, |plist| {
+                    string(plist, IDENTIFIER_KEY).map(|value| value.to_string())
+                })
+                .flatten();
+                InstalledName {
+                    identifier,
+                    display_name: None,
+                }
+            })
+            .unwrap_or_default();
+        if !identifier_only {
+            if !NSFileManager::defaultManager().fileExistsAtPath(url.path()?.as_ref()) {
+                return None;
+            }
+            if info.display_name.is_none() {
+                info.display_name = Some(bundle_filename(url));
+            }
+        }
+        Some(info)
+    })
+}
+
+fn bundle_filename(url: &NSURL) -> String {
+    url.URLByDeletingPathExtension()
+        .and_then(|url| url.lastPathComponent())
+        .map_or_else(String::new, |name| name.to_string())
+}
+
+fn localization_path<'a>(bundle: &NSBundle, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
+    let resource = bundle.URLForResource_withExtension(
+        Some(&NSString::from_str("InfoPlist")),
+        Some(&NSString::from_str("strings")),
+    )?;
+    filesystem_path(&resource, buffer).map(CStr::to_bytes)
+}
+
+pub(crate) fn has_application_extension(url: &NSURL) -> bool {
+    url.pathExtension().is_some_and(|extension| {
+        extension
+            .lowercaseString()
+            .isEqualToString(&NSString::from_str("app"))
+    })
 }
 
 fn selected_launch_lookup(identifier: &str) -> Option<LaunchLookup> {
@@ -168,18 +269,22 @@ fn bounded_string(plist: &NSDictionary, key: &str) -> Option<String> {
 
 pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&str>) -> bool {
     let mut buffer = [0; libc::PATH_MAX as usize];
+    filesystem_path(url, &mut buffer).is_some_and(|path| can_open(path, expected_identifier))
+}
+
+fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
     // SAFETY: The supplied buffer is writable for the reported length.
     if !url.isFileURL()
         || !unsafe {
             url.getFileSystemRepresentation_maxLength(
-                NonNull::from(&mut buffer[..]).cast(),
+                NonNull::from(&mut *buffer).cast(),
                 buffer.len(),
             )
         }
     {
-        return false;
+        return None;
     }
-    CStr::from_bytes_until_nul(&buffer).is_ok_and(|path| can_open(path, expected_identifier))
+    CStr::from_bytes_until_nul(buffer).ok()
 }
 
 pub fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {

@@ -297,6 +297,52 @@ pub unsafe extern "C" fn desktop_applications_bundle_selected(
     let _ = (path, localized_path, context, visit);
 }
 
+/// Visits the final identifier, name and launch target for a selected file URL
+/// (query 0), or the normalized identifier and name for an installation (query
+/// 1). Query 2 reads only the installed identifier. Missing values have null
+/// data pointers. An unavailable URL or unsupported query supplies no result.
+/// # Safety
+/// The URL must be null or a live NSURL kept alive until return. The synchronous
+/// visitor must copy borrowed UTF-8 strings before returning and must not unwind.
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_macos_visit_bundle_info(
+    url: *const c_void,
+    query: u32,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, ResourceText, ResourceText, ResourceText)>,
+) {
+    let Some(visit) = visit else { return };
+    let read = || {
+        // SAFETY: The caller keeps a nonnull NSURL alive throughout the call.
+        let url = unsafe { url.cast::<desktop_applications_macos::NSURL>().as_ref()? };
+        match query {
+            0 => {
+                let info = crate::bundle_metadata::selected_bundle_at_url(url)?;
+                Some([info.identifier, Some(info.display_name), info.launch_target])
+            }
+            1 | 2 => {
+                let info = crate::bundle_metadata::installed_name_at_url(url, query == 2)?;
+                Some([info.identifier, info.display_name, None])
+            }
+            _ => None,
+        }
+    };
+    if let Ok(Some([identifier, name, launch_target])) = catch_unwind(read) {
+        let identifier = if query == 0 {
+            text(identifier.as_deref())
+        } else {
+            normalized_identifier_text(identifier.as_deref())
+        };
+        visit(
+            context,
+            identifier,
+            text(name.as_deref()),
+            text(launch_target.as_deref()),
+        );
+    }
+}
+
 #[cfg(target_os = "macos")]
 unsafe fn with_bundle_paths<Visitor>(
     path: ResourceText,

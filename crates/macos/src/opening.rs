@@ -15,7 +15,10 @@ use objc2::{
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
 use objc2_foundation::{NSError, NSFileManager, NSString, NSURL};
 
-use crate::{bundle_metadata, installed_application_url, installed_application_urls};
+use crate::{
+    bundle_metadata, bundle_metadata::has_application_extension, installed_application_url,
+    installed_application_urls,
+};
 
 /// Conventional macOS application search locations, in lookup order.
 pub const DEFAULT_APPLICATION_SEARCH_DIRECTORIES: &[&str] = &[
@@ -347,14 +350,6 @@ fn installed_name_url(
 fn directory_url(path: &str) -> Retained<NSURL> {
     let path = NSString::from_str(path).stringByExpandingTildeInPath();
     NSURL::fileURLWithPath_isDirectory(&path, true)
-}
-
-fn has_application_extension(url: &NSURL) -> bool {
-    url.pathExtension().is_some_and(|extension| {
-        extension
-            .lowercaseString()
-            .isEqualToString(&NSString::from_str("app"))
-    })
 }
 
 fn path_is_directory(url: &NSURL) -> Option<bool> {

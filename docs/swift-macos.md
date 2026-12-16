@@ -114,12 +114,13 @@ directories containing U+0000 are skipped before native path conversion.
 Swift `ApplicationResources` provides running/installed display-name lookup and
 native `NSImage` icons. Rust selects the first usable recorded name from matching
 running applications in native order, skipping empty and whitespace-only names.
-Swift falls back to the current registered installation when Rust finds no name.
+The adapter reads the current registered installation when no running name is
+available.
 `ApplicationBundleDisplayName.selectedInfo(at:)` reads the selected bundle URL
 directly, even when another running or registered copy shares its identifier.
 It returns the raw identifier, if present, and looks for `CFBundleDisplayName`,
 then `CFBundleName`, then falls back to the file name. For each metadata key,
-it uses the nonblank localized name from the strings file chosen by Foundation,
+Rust uses the nonblank localized name from the strings file chosen by Foundation,
 then tries the unlocalized value. The launch target for an `.app` preserves an
 eligible dotted identifier and uses the selected path for an eligible undotted
 identifier. Bundle registration, selection, filtering, sorting and fallback UI

@@ -43,7 +43,7 @@ mod transport_tests;
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 19u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 20u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {

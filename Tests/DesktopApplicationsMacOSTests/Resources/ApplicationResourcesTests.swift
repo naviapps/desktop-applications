@@ -14,12 +14,11 @@ final class ApplicationResourcesTests: XCTestCase {
       dependencies: ApplicationResourcesDependencies(
         runningDisplayName: { _ in nil },
         installedApplicationURL: { URL(fileURLWithPath: "/\($0).app") },
-        displayName: { _, _ in
+        icon: { _ in nil }, resourceProbe: { _, _ in .init(revision: "1") },
+        installedInfo: { _, _ in
           loads += 1
-          return "Revision \(loads)"
-        },
-        icon: { _ in nil },
-        resourceProbe: { _, _ in .init(revision: "1") }))
+          return .init(displayName: "Revision \(loads)")
+        }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: first), "Revision 1")
     XCTAssertEqual(resources.displayName(forBundleIdentifier: second), "Revision 2")
 
@@ -46,7 +45,6 @@ final class ApplicationResourcesTests: XCTestCase {
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
         runningDisplayName: { _ in nil }, installedApplicationURL: { _ in installed },
-        displayName: { _, _ in nil },
         icon: { _ in
           loads += 1
           return image
@@ -88,8 +86,8 @@ final class ApplicationResourcesTests: XCTestCase {
           installationLookups += 1
           return installed
         },
-        displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
-        resourceProbe: { _, _ in .init(revision: "1") }))
+        icon: { _ in nil }, resourceProbe: { _, _ in .init(revision: "1") },
+        installedInfo: { _, _ in .init(displayName: "Registered Copy") }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: " \(canonical)\n"), firstName)
     running = "Renamed Running Copy"
     XCTAssertEqual(resources.displayName(forBundleIdentifier: canonical), "Renamed Running Copy")
@@ -108,7 +106,6 @@ final class ApplicationResourcesTests: XCTestCase {
       dependencies: ApplicationResourcesDependencies(
         runningDisplayName: { _ in nil },
         installedApplicationURL: { _ in URL(fileURLWithPath: "/selected.app") },
-        displayName: { _, _ in nil },
         icon: { _ in
           loads += 1
           return loads == 1 ? nil : NSImage(size: NSSize(width: 16, height: 16))
@@ -420,9 +417,10 @@ final class ApplicationResourcesTests: XCTestCase {
       dependencies: ApplicationResourcesDependencies(
         runningDisplayName: { _ in nil },
         installedApplicationURL: { URL(fileURLWithPath: "/\($0).app") },
-        displayName: { _, _ in displayName() },
         icon: { _ in NSImage() },
-        resourceProbe: { _, _ in .init(revision: "1") }), workspaceNotificationCenter: workspace,
+        resourceProbe: { _, _ in .init(revision: "1") },
+        installedInfo: { _, _ in .init(displayName: displayName()) }),
+      workspaceNotificationCenter: workspace,
       localeNotificationCenter: locale)
   }
 
@@ -476,11 +474,11 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertEqual(updated.bundleIdentifier, identifier.value)
     dependencies.runningDisplayName = { _ in nil }
     dependencies.installedApplicationURL = { _ in root }
-    let loadDisplayName = dependencies.displayName
+    let loadInfo = dependencies.installedInfo
     var nameLoads = 0
-    dependencies.displayName = { url, info in
-      nameLoads += 1
-      return loadDisplayName(url, info)
+    dependencies.installedInfo = { url, includeIcon in
+      if !includeIcon { nameLoads += 1 }
+      return loadInfo(url, includeIcon)
     }
     let resources = ApplicationResources(dependencies: dependencies)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier.value), "Fixture Name")

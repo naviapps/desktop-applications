@@ -1,4 +1,3 @@
-import DesktopApplications
 import Foundation
 import XCTest
 
@@ -22,11 +21,31 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       XCTAssertEqual(selected.bundleIdentifier, "com.example.same")
       XCTAssertEqual(selected.displayName, expected)
       XCTAssertEqual(
-        ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName
-          ?? url.deletingPathExtension().lastPathComponent,
+        ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
         expected)
     }
   }
+
+  func testBundleLookupRejectsNonFileAndUnavailableSelectedURLs() throws {
+    let remote = try XCTUnwrap(URL(string: "https://example.invalid/Selected.app"))
+    let root = try temporaryFixtureDirectory()
+    let missing = root.appendingPathComponent("Missing.app")
+    let file = root.appendingPathComponent("Plain File.app")
+    try Data().write(to: file)
+
+    for url in [remote, missing, file] {
+      XCTAssertNil(ApplicationBundleDisplayName.selectedInfo(at: url))
+    }
+    for url in [remote, missing] {
+      let info = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
+      XCTAssertNil(info.bundleIdentifier)
+      XCTAssertNil(info.displayName)
+    }
+    let installed = ApplicationBundleDisplayName.installedInfo(at: file, includeIcon: false)
+    XCTAssertNil(installed.bundleIdentifier)
+    XCTAssertEqual(installed.displayName, "Plain File")
+  }
+
   func testMetadataReaderIgnoresOversizedPropertyLists() throws {
     let url = try temporaryFixtureDirectory(pathExtension: "app")
     let contents = url.appendingPathComponent("Contents")
@@ -37,9 +56,9 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
       .write(to: contents.appendingPathComponent("Info.plist"))
-    let result = ApplicationBundlePolicy.installedInfo(at: url, localizedInfoURL: nil)
+    let result = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
     XCTAssertNil(result.bundleIdentifier)
-    XCTAssertNil(result.displayName)
+    XCTAssertEqual(result.displayName, url.deletingPathExtension().lastPathComponent)
   }
 
   func testFreshDisplayNameReadsOpenStepLocalizedStrings() throws {
@@ -64,8 +83,8 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
         runningDisplayName: { _ in "Running Copy" }, installedApplicationURL: { _ in url },
-        displayName: { _, _ in "Registered Copy" }, icon: { _ in nil },
-        resourceProbe: { _, _ in nil }))
+        icon: { _ in nil }, resourceProbe: { _, _ in nil },
+        installedInfo: { _, _ in .init(displayName: "Registered Copy") }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Running Copy")
     XCTAssertEqual(
       ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName,
@@ -87,6 +106,19 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     XCTAssertEqual(
       ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
       "Unlocalized Copy")
+  }
+
+  func testIdentifierOnlyReadsFreshNormalizedIdentifierWithoutAName() throws {
+    let url = try temporaryFixtureDirectory(pathExtension: "app")
+    let plist = url.appendingPathComponent("Contents/Info.plist")
+    for identifier in ["com.example.original", "com.example.replacement"] {
+      try writeApplicationFixtureInfo(
+        ["CFBundleDisplayName": "Named Copy"], bundleIdentifier: " \(identifier)\n", to: plist,
+        options: .atomic)
+      let info = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: true)
+      XCTAssertEqual(info.bundleIdentifier, identifier)
+      XCTAssertNil(info.displayName)
+    }
   }
 
   func testInstalledNameUsesEachKeyInOrderAndIdentifierOnlyFromBasePlist() throws {
@@ -157,12 +189,12 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       XCTAssertEqual(selected.displayName, "Selected")
       XCTAssertEqual(selected.launchTarget, url == flat ? url.path : nil)
     }
-    let link = root.appendingPathComponent("Selected # Copy.APP")
+    let link = root.appendingPathComponent("Selected # %2F Cafe\u{301}.APP")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: flat)
     let linked = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: link))
     XCTAssertEqual(linked.bundleIdentifier, "flat")
     XCTAssertEqual(linked.displayName, "Selected")
-    XCTAssertEqual(linked.launchTarget, link.path)
+    XCTAssertEqual(Array(try XCTUnwrap(linked.launchTarget).utf8), Array(link.path.utf8))
   }
 
   private func makeLocalizedBundle(
