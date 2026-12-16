@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 16 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 18 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -130,9 +130,15 @@ delivery. Resource observation uses the same token to deliver a recorded bundle
 identifier or a global change on the main queue from the supplied notification
 centers. Copy the identifier during delivery.
 [Running-application observation](crates/ffi/src/macos_running_changes.rs) signals
-membership and activation-policy invalidation. Reconcile or cancel that subscription
-on the main thread, outside its callback. Cancel each token once. The native
-observer releases the caller's context after its final possible use.
+membership and activation-policy invalidation. Subscribe before the first read.
+Use `desktop_applications_macos_visit_regular_application_labels` with the token
+to reconcile observations and read current regular applications in workspace
+order from the same membership list. Pass a workspace and a null token for a
+one-time query. Each label contains the recorded bundle identifier and display
+name of a live process. Copy the UTF-8 fields during delivery. Hosts choose how
+to sort or deduplicate the rows. Read, reconcile or cancel on the main thread,
+outside the invalidation callback. Cancel each token once. The native observer
+releases the caller's context after its final possible use.
 
 [Configured opening](crates/ffi/src/macos_opening.rs) resolves the target on
 the main thread and visits its validated URL and configuration synchronously.

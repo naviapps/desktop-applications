@@ -18,6 +18,6 @@ let package = Package(
     .testTarget(name: "DesktopApplicationsTests", dependencies: ["DesktopApplications"]),
     .testTarget(
       name: "DesktopApplicationsMacOSTests",
-      dependencies: ["DesktopApplicationsMacOS", "DesktopApplications"]),
+      dependencies: ["DesktopApplicationsMacOS", "DesktopApplications", "CDesktopApplications"]),
   ]
 )

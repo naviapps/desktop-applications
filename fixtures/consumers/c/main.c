@@ -115,10 +115,18 @@ static void check_current_application(void *context, const void *application) {
     desktop_applications_macos_application_snapshot(application, context, check_current_snapshot);
 }
 
+static void count_application_label(void *context, DesktopApplicationsResourceText bundle_identifier,
+                                    DesktopApplicationsResourceText display_name) {
+    assert(bundle_identifier.data != NULL && display_name.data != NULL);
+    ++*(unsigned *)context;
+}
+
 static void check_application_discovery(void) {
     unsigned visits = 0;
     desktop_applications_macos_application_snapshot(NULL, &visits, check_current_snapshot);
     desktop_applications_macos_running_application(0, &visits, check_current_application);
+    desktop_applications_macos_visit_regular_application_labels(NULL, NULL, &visits,
+                                                                count_application_label);
     assert(visits == 0);
     desktop_applications_macos_current_application(&visits, check_current_application);
     assert(visits == 1);

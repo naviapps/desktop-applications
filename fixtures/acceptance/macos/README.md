@@ -72,16 +72,16 @@ after termination. The fixture verifies graceful termination in accepting mode,
 continued execution after a graceful refusal, and forced termination of the
 owned process.
 
-After receiving the regular Target's startup receipt, the Host subscribes to
-`runningApplicationChanges()` and checks for a quiet baseline. It writes one
+After receiving the regular Target's startup receipt, the Host registers the C
+running-application observer and checks for a quiet baseline. It writes one
 command at a time under the temporary work root, and the Target acknowledges
 switching from regular to accessory and restoring regular. For both transitions,
 the Host must receive a new invalidation, observe the expected policy directly
-through AppKit for the same PID, and see the matching removal or return in
-`runningApplications(activationPolicy: .regular)` at delivery. An independent
-AppKit workspace observer fails the policy probe if a membership notification
-arrives during the observation window. Each Target watches its Host PID and
-exits if the Host dies or the bounded lifetime expires.
+through AppKit for the same PID, and see the matching removal or return in the
+regular labels read with the C token. An independent AppKit workspace observer
+fails the policy probe if a membership notification arrives during the
+observation window. Each Target watches its Host PID and exits if the Host dies
+or the bounded lifetime expires.
 
 These native checks are separate from the deterministic Swift tests and package
 consumption checks in [development and validation](../../../README.md#development-and-validation).

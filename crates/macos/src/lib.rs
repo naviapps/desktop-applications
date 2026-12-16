@@ -63,6 +63,36 @@ pub fn running_applications(
         .collect()
 }
 
+/// The recorded text needed to offer a running application for selection.
+pub struct RegularApplicationLabel {
+    pub bundle_identifier: String,
+    pub display_name: String,
+}
+
+/// Returns regular applications with both labels in workspace order.
+pub fn regular_application_labels(workspace: &NSWorkspace) -> Vec<RegularApplicationLabel> {
+    regular_labels(&native_running_applications(workspace))
+}
+
+fn regular_labels(applications: &[Retained<NSRunningApplication>]) -> Vec<RegularApplicationLabel> {
+    applications
+        .iter()
+        .filter_map(|application| {
+            autoreleasepool(|_| {
+                if application.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                    return None;
+                }
+                let identifier = application.bundleIdentifier()?;
+                let name = application.localizedName()?;
+                is_live(application).then(|| RegularApplicationLabel {
+                    bundle_identifier: copy_string(&identifier),
+                    display_name: copy_string(&name),
+                })
+            })
+        })
+        .collect()
+}
+
 /// Returns live application snapshots matching the normalized bundle identifier.
 pub fn running_applications_with_bundle_identifier(
     bundle_identifier: &str,

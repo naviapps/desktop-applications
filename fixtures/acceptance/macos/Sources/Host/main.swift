@@ -158,7 +158,7 @@ func run() async throws {
     _ = manager.activateApplication(snapshot)
     if mode == "accept" {
       try await acceptRunningApplicationChanges(
-        manager: manager, owned: owned, snapshot: snapshot, command: policyCommand, receipt: receipt
+        owned: owned, snapshot: snapshot, command: policyCommand, receipt: receipt
       )
     }
     let requested = manager.terminateApplication(snapshot)

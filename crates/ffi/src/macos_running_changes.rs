@@ -4,14 +4,27 @@ use std::{
     ptr::null_mut,
 };
 
-use desktop_applications_macos::{NSWorkspace, RunningApplicationChanges};
+use desktop_applications_macos::{
+    NSWorkspace, RunningApplicationChanges, regular_application_labels,
+};
 use objc2::MainThreadMarker;
 
-use crate::{MacosObserverContextDestructor, observer_context::MacosObserverContext};
+use crate::{
+    MacosObserverContextDestructor, ResourceText, bundle::text,
+    observer_context::MacosObserverContext,
+};
 
 pub struct MacosRunningChanges(RunningApplicationChanges);
 
 pub type MacosRunningChangesCallback = Option<extern "C" fn(context: *mut c_void)>;
+
+pub type MacosApplicationLabelVisitor = Option<
+    extern "C" fn(
+        context: *mut c_void,
+        bundle_identifier: ResourceText,
+        display_name: ResourceText,
+    ),
+>;
 
 /// Registers workspace membership and application policy observation on the
 /// main thread. Returns null on failure. Registration sends no initial callback.
@@ -57,6 +70,45 @@ pub unsafe extern "C" fn desktop_applications_macos_reconcile_running_changes(
     // SAFETY: The caller supplies a null or exclusively borrowed live handle.
     if let Some(changes) = unsafe { changes.as_mut() } {
         let _ = catch_unwind(AssertUnwindSafe(|| changes.0.reconcile()));
+    }
+}
+
+/// Visits live regular applications with both labels in workspace order.
+/// A live changes handle selects its own workspace and reconciles observation
+/// before reading the labels. Otherwise the supplied workspace is queried.
+/// # Safety
+/// Call on the main thread. Pass a null or exclusively borrowed live changes
+/// handle. If it is null, pass a null or live NSWorkspace pointer. The visitor
+/// must not unwind. Each UTF-8 label is borrowed only for its callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_macos_visit_regular_application_labels(
+    workspace: *const c_void,
+    changes: *mut MacosRunningChanges,
+    context: *mut c_void,
+    visit: MacosApplicationLabelVisitor,
+) {
+    let Some(visit) = visit else { return };
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let lookup = || {
+        // SAFETY: The caller supplies a null or exclusively borrowed live handle.
+        if let Some(changes) = unsafe { changes.as_mut() } {
+            Some(changes.0.regular_application_labels())
+        } else {
+            // SAFETY: The caller supplies a null or live NSWorkspace pointer.
+            let workspace = unsafe { workspace.cast::<NSWorkspace>().as_ref()? };
+            Some(regular_application_labels(workspace))
+        }
+    };
+    if let Ok(Some(labels)) = catch_unwind(AssertUnwindSafe(lookup)) {
+        for label in labels {
+            visit(
+                context,
+                text(Some(&label.bundle_identifier)),
+                text(Some(&label.display_name)),
+            );
+        }
     }
 }
 

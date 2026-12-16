@@ -17,7 +17,10 @@ use objc2_foundation::{
     ns_string,
 };
 
-use crate::{NSRunningApplication, NSWorkspace, native_running_applications};
+use crate::{
+    NSRunningApplication, NSWorkspace, RegularApplicationLabel, native_running_applications,
+    regular_labels,
+};
 
 struct ObserverState {
     active: AtomicBool,
@@ -163,9 +166,17 @@ impl RunningApplicationChanges {
     /// Reconciles policy observations against the latest workspace membership.
     /// Call after receiving an invalidation and before refreshing a snapshot.
     pub fn reconcile(&mut self) {
-        let current: HashSet<_> = native_running_applications(&self.workspace)
-            .into_iter()
-            .collect();
+        self.reconcile_workspace();
+    }
+
+    /// Reconciles membership and returns regular labels from the same workspace list.
+    pub fn regular_application_labels(&mut self) -> Vec<RegularApplicationLabel> {
+        regular_labels(&self.reconcile_workspace())
+    }
+
+    fn reconcile_workspace(&mut self) -> Vec<Retained<NSRunningApplication>> {
+        let applications = native_running_applications(&self.workspace);
+        let current: HashSet<_> = applications.iter().collect();
         let policy = ns_string!("activationPolicy");
         // Retained NSRunningApplication equality and hashing use NSObject
         // semantics, so an equal new reference preserves the existing observation.
@@ -178,9 +189,10 @@ impl RunningApplicationChanges {
         });
         for application in current {
             if self.applications.insert(application.clone()) {
-                self.observer.add(&application, policy);
+                self.observer.add(application, policy);
             }
         }
+        applications
     }
 }
 

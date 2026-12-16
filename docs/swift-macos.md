@@ -71,12 +71,12 @@ the recorded snapshot in `event.application`. Notifications received after
 subscription buffer until consumed. Cancel the consuming task to remove the
 observers. Subscribe before requesting an effect when its notification matters.
 
-Use `runningApplicationChanges()` to refresh a list of running applications. It
-subscribes immediately to workspace membership and activation-policy changes,
-including when an already running app switches between regular and accessory.
-Subscribe before reading the initial `runningApplications(activationPolicy:)`
-snapshot, then requery with the same filter after each coalesced invalidation.
-Cancel the consuming task to end observation.
+Use the [C running-application observer](../README.md#c-ownership-and-failures)
+for a live picker of regular applications. Its invalidations cover workspace
+membership and policy changes of already running apps. Subscribe before visiting
+the initial labels with the token, then visit again after each invalidation.
+The callback can run on any thread. Schedule the visit and cancel the token on
+the main actor.
 
 Application opening uses `try await` and throws `CancellationError`
 when cancellation wins completion. An already cancelled task skips lookup,
