@@ -18,9 +18,9 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       try writeApplicationFixtureInfo(
         info, bundleIdentifier: "com.example.same",
         to: url.appendingPathComponent("Contents/Info.plist"))
-      let bundle = try XCTUnwrap(Bundle(url: url))
-      XCTAssertEqual(
-        ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url), expected)
+      let selected = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: url))
+      XCTAssertEqual(selected.bundleIdentifier, "com.example.same")
+      XCTAssertEqual(selected.displayName, expected)
       XCTAssertEqual(
         ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName
           ?? url.deletingPathExtension().lastPathComponent,
@@ -52,13 +52,14 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     XCTAssertEqual(
       ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
       "Updated Name")
+    XCTAssertEqual(ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName, "Updated Name")
   }
 
   @MainActor
   func testLocalizedSelectedCopyIsIndependentOfCompetingRunningMetadata() throws {
     let url = try temporaryFixtureDirectory(pathExtension: "app")
     let identifier = "com.example.same"
-    let bundle = try makeLocalizedBundle(
+    _ = try makeLocalizedBundle(
       at: url, identifier: identifier, localizedDisplayName: "Selected Localized Copy")
     let resources = ApplicationResources(
       dependencies: ApplicationResourcesDependencies(
@@ -67,7 +68,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
         resourceProbe: { _, _ in nil }))
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Running Copy")
     XCTAssertEqual(
-      ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url),
+      ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName,
       "Selected Localized Copy")
     XCTAssertEqual(
       ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
@@ -81,7 +82,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     XCTAssertEqual(
       bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String, " \n\t")
     XCTAssertEqual(
-      ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url),
+      ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName,
       "Unlocalized Copy")
     XCTAssertEqual(
       ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
@@ -104,6 +105,8 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     let first = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
     XCTAssertEqual(first.bundleIdentifier, identifier)
     XCTAssertEqual(first.displayName, "Unlocalized Copy")
+    XCTAssertEqual(
+      ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName, "Unlocalized Copy")
 
     try writeApplicationFixtureInfo(
       ["CFBundleDevelopmentRegion": "en", "CFBundleName": "Secondary Name"],
@@ -111,6 +114,55 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     let updated = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
     XCTAssertEqual(updated.bundleIdentifier, identifier)
     XCTAssertEqual(updated.displayName, "  Localized Bundle Name  ")
+    let selected = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: url))
+    XCTAssertEqual(selected.bundleIdentifier, " \(identifier)\n")
+    XCTAssertEqual(selected.displayName, "  Localized Bundle Name  ")
+    XCTAssertNil(selected.launchTarget)
+  }
+
+  func testSelectedLaunchTargetPreservesRawSpellingAndFoundationAdmission() throws {
+    let root = try temporaryFixtureDirectory()
+    for identifier in [
+      "Team.Éxample", "undotted", "internal~.tilde", "good\\id.example",
+      "", " leading.id", ".bad\u{200B}id", "bad\u{FEFF}.id", "bad\u{0085}.id",
+      "~bad.id", "bad/id",
+    ] {
+      let url = root.appendingPathComponent(UUID().uuidString).appendingPathExtension("APP")
+      try writeApplicationFixtureInfo(
+        [:], bundleIdentifier: identifier,
+        to: url.appendingPathComponent("Contents/Info.plist"))
+      let selected = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: url))
+      XCTAssertEqual(selected.bundleIdentifier, identifier)
+      switch identifier {
+      case "Team.Éxample", "internal~.tilde", "good\\id.example":
+        XCTAssertEqual(selected.launchTarget, identifier)
+      case "undotted":
+        XCTAssertEqual(selected.launchTarget, url.path)
+      default:
+        XCTAssertNil(selected.launchTarget)
+      }
+    }
+  }
+
+  func testSelectedMetadataSupportsBundlesWithoutContentsLayout() throws {
+    let root = try temporaryFixtureDirectory()
+    let flat = root.appendingPathComponent("Selected.app")
+    let other = root.appendingPathComponent("Selected.bundle")
+    for url in [flat, other] {
+      try writeApplicationFixtureInfo(
+        ["CFBundleName": "Selected"], bundleIdentifier: "flat",
+        to: url.appendingPathComponent("Info.plist"))
+      let selected = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: url))
+      XCTAssertEqual(selected.bundleIdentifier, "flat")
+      XCTAssertEqual(selected.displayName, "Selected")
+      XCTAssertEqual(selected.launchTarget, url == flat ? url.path : nil)
+    }
+    let link = root.appendingPathComponent("Selected # Copy.APP")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: flat)
+    let linked = try XCTUnwrap(ApplicationBundleDisplayName.selectedInfo(at: link))
+    XCTAssertEqual(linked.bundleIdentifier, "flat")
+    XCTAssertEqual(linked.displayName, "Selected")
+    XCTAssertEqual(linked.launchTarget, link.path)
   }
 
   private func makeLocalizedBundle(

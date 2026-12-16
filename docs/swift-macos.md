@@ -114,12 +114,15 @@ directories containing U+0000 are skipped before native path conversion.
 Swift `ApplicationResources` provides running/installed display-name lookup and
 native `NSImage` icons. It skips empty or whitespace-only names from matching
 running applications before falling back to the current registered installation.
-`ApplicationBundleDisplayName.displayName(for:applicationURL:)`
-reads the supplied bundle directly, even when another running or registered copy
-shares its identifier. It looks for `CFBundleDisplayName`, then `CFBundleName`,
-then falls back to the file name. For each metadata key, it uses the localized
-name if present and nonblank, then tries the unlocalized value. Bundle
-registration, selection, filtering, sorting and fallback UI symbols stay in the host.
+`ApplicationBundleDisplayName.selectedInfo(at:)` reads the selected bundle URL
+directly, even when another running or registered copy shares its identifier.
+It returns the raw identifier, if present, and looks for `CFBundleDisplayName`,
+then `CFBundleName`, then falls back to the file name. For each metadata key,
+it uses the nonblank localized name from the strings file chosen by Foundation,
+then tries the unlocalized value. The launch target for an `.app` preserves an
+eligible dotted identifier and uses the selected path for an eligible undotted
+identifier. Bundle registration, selection, filtering, sorting and fallback UI
+symbols stay in the host.
 If a registered installation disappears, installed resources return nil instead of
 a file-name or generic file-icon fallback. When loading installed resources, a
 readable bundle identifier that differs from the requested identifier also returns

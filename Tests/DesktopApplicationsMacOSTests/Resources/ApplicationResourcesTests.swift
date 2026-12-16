@@ -304,7 +304,7 @@ final class ApplicationResourcesTests: XCTestCase {
     let bundle = try XCTUnwrap(Bundle(url: url))
     XCTAssertEqual(bundle.bundleIdentifier, identifier)
     XCTAssertEqual(
-      ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url), "Platform Name")
+      ApplicationBundleDisplayName.selectedInfo(at: url)?.displayName, "Platform Name")
 
     var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
     dependencies.runningDisplayNames = { _ in [] }

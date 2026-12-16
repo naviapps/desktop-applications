@@ -1,11 +1,15 @@
 //! Bounded macOS bundle metadata reads that bypass the NSBundle cache.
 
 use crate::bundle_identifier_matches;
-use desktop_applications::select_display_name;
-use objc2::{rc::autoreleasepool, runtime::Bool};
+use desktop_applications::{LaunchLookup, plan_application_launch, select_display_name};
+use objc2::{
+    rc::autoreleasepool,
+    runtime::{AnyObject, Bool},
+};
+use objc2_core_foundation::{CFBundle, CFURL};
 use objc2_foundation::{
-    NSBundle, NSData, NSDictionary, NSFileManager, NSPropertyListMutabilityOptions,
-    NSPropertyListSerialization, NSString, NSURL,
+    NSBundle, NSCharacterSet, NSData, NSDictionary, NSFileManager, NSNotFound,
+    NSPropertyListMutabilityOptions, NSPropertyListSerialization, NSString, NSURL,
 };
 use std::{
     ffi::{CStr, OsStr},
@@ -73,30 +77,88 @@ pub struct InstalledName {
 }
 
 pub fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
-    fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
-        [DISPLAY_NAME_KEY, NAME_KEY].map(|key| bounded_string(plist, key))
-    }
-
     let bundle = Path::new(OsStr::from_bytes(path));
-    let (identifier, [display_name, name]) = read(&info_plist(bundle), |plist| {
+    let (identifier, names) = read(&info_plist(bundle), |plist| {
         (
             string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
             name_values(plist),
         )
     })
     .unwrap_or_default();
+    InstalledName {
+        identifier,
+        display_name: display_name(names, localization),
+    }
+}
+
+pub struct SelectedBundle {
+    pub identifier: Option<String>,
+    pub display_name: Option<String>,
+    pub launch_lookup: Option<LaunchLookup>,
+}
+
+pub fn selected_bundle(path: &[u8], localization: Option<&[u8]>) -> SelectedBundle {
+    let (identifier, names) = autoreleasepool(|_| {
+        // SAFETY: The filesystem bytes remain readable for the call.
+        let url = unsafe {
+            CFURL::from_file_system_representation(
+                None,
+                path.as_ptr(),
+                path.len().try_into().ok()?,
+                true,
+            )
+        }?;
+        // The directory API reads fresh metadata and understands Foundation bundle layouts.
+        let dictionary = CFBundle::info_dictionary_in_directory(Some(&url))?;
+        // SAFETY: Core Foundation's property-list dictionary holds objects and is
+        // toll-free bridged to NSDictionary. Individual value types are checked below.
+        let plist = unsafe { dictionary.cast_unchecked::<AnyObject, AnyObject>() }.as_ref();
+        Some((
+            string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
+            name_values(plist),
+        ))
+    })
+    .unwrap_or_default();
+    let launch_lookup = identifier.as_deref().and_then(selected_launch_lookup);
+    SelectedBundle {
+        identifier,
+        display_name: display_name(names, localization),
+        launch_lookup,
+    }
+}
+
+fn selected_launch_lookup(identifier: &str) -> Option<LaunchLookup> {
+    if identifier.is_empty() {
+        return None;
+    }
+    let has_invalid_character = autoreleasepool(|_| {
+        let identifier = NSString::from_str(identifier);
+        [
+            NSCharacterSet::whitespaceAndNewlineCharacterSet(),
+            NSCharacterSet::controlCharacterSet(),
+        ]
+        .into_iter()
+        .any(|set| identifier.rangeOfCharacterFromSet(&set).location != NSNotFound as usize)
+    });
+    if has_invalid_character {
+        None
+    } else {
+        plan_application_launch(identifier).order.first().copied()
+    }
+}
+
+fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
+    [DISPLAY_NAME_KEY, NAME_KEY].map(|key| bounded_string(plist, key))
+}
+
+fn display_name(
+    [display_name, name]: [Option<String>; 2],
+    localization: Option<&[u8]>,
+) -> Option<String> {
     let [localized_display_name, localized_name] = localization
         .and_then(|path| read(Path::new(OsStr::from_bytes(path)), name_values))
         .unwrap_or_default();
-    InstalledName {
-        identifier,
-        display_name: select_display_name([
-            localized_display_name,
-            display_name,
-            localized_name,
-            name,
-        ]),
-    }
+    select_display_name([localized_display_name, display_name, localized_name, name])
 }
 
 fn bounded_string(plist: &NSDictionary, key: &str) -> Option<String> {

@@ -229,36 +229,99 @@ pub unsafe extern "C" fn desktop_applications_bundle_installed_name(
     visit: Option<extern "C" fn(*mut c_void, ResourceText, ResourceText)>,
 ) {
     #[cfg(target_os = "macos")]
-    {
-        let Some(visit) = visit else { return };
-        if path.length.saturating_add(localized_path.length) > MAX_REQUEST_BYTES {
-            return;
-        }
-        // SAFETY: Both inputs remain readable throughout this function.
-        let Some(path) = (unsafe { path_bytes(path) }) else {
-            return;
-        };
-        let localization = if localized_path.data.is_null() && localized_path.length == 0 {
-            None
-        } else {
-            // SAFETY: Both inputs remain readable throughout this function.
-            let Some(path) = (unsafe { path_bytes(localized_path) }) else {
-                return;
-            };
-            Some(path)
-        };
-        if let Ok(name) =
-            catch_unwind(|| crate::bundle_metadata::installed_name(path, localization))
-        {
-            visit(
-                context,
-                normalized_identifier_text(name.identifier.as_deref()),
-                text(name.display_name.as_deref()),
-            );
-        }
+    // SAFETY: The caller supplies readable filesystem bytes throughout the visit.
+    unsafe {
+        with_bundle_paths(path, localized_path, visit, |path, localization, visit| {
+            if let Ok(name) =
+                catch_unwind(|| crate::bundle_metadata::installed_name(path, localization))
+            {
+                visit(
+                    context,
+                    normalized_identifier_text(name.identifier.as_deref()),
+                    text(name.display_name.as_deref()),
+                );
+            }
+        });
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (path, localized_path, context, visit);
+}
+
+/// The launch target to keep for a selected application bundle.
+#[repr(C)]
+pub enum BundleSelectedLaunchTarget {
+    Unavailable,
+    Identifier,
+    SelectedPath,
+}
+
+/// Visits a selected bundle's raw identifier, display name and launch target kind.
+/// The optional localized path names the InfoPlist.strings selected by the caller.
+/// The caller validates the selected URL before accepting the launch target kind.
+/// Missing strings have null data pointers. Only macOS supplies a result.
+/// # Safety
+/// Both paths address readable filesystem bytes and may total up to 8 MiB.
+/// Use null data and zero length for an absent localized path. Visit may be
+/// null. The visitor must copy borrowed UTF-8 strings before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_selected(
+    path: ResourceText,
+    localized_path: ResourceText,
+    context: *mut c_void,
+    visit: Option<
+        extern "C" fn(*mut c_void, ResourceText, ResourceText, BundleSelectedLaunchTarget),
+    >,
+) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The caller supplies readable filesystem bytes throughout the visit.
+    unsafe {
+        with_bundle_paths(path, localized_path, visit, |path, localization, visit| {
+            if let Ok(bundle) =
+                catch_unwind(|| crate::bundle_metadata::selected_bundle(path, localization))
+            {
+                let launch_target = match bundle.launch_lookup {
+                    Some(LaunchLookup::Registered) => BundleSelectedLaunchTarget::Identifier,
+                    Some(LaunchLookup::Named) => BundleSelectedLaunchTarget::SelectedPath,
+                    None => BundleSelectedLaunchTarget::Unavailable,
+                };
+                visit(
+                    context,
+                    text(bundle.identifier.as_deref()),
+                    text(bundle.display_name.as_deref()),
+                    launch_target,
+                );
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (path, localized_path, context, visit);
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn with_bundle_paths<Visitor>(
+    path: ResourceText,
+    localized_path: ResourceText,
+    visit: Option<Visitor>,
+    read: impl FnOnce(&[u8], Option<&[u8]>, Visitor),
+) {
+    let Some(visit) = visit else { return };
+    if path.length.saturating_add(localized_path.length) > MAX_REQUEST_BYTES {
+        return;
+    }
+    // SAFETY: Both inputs remain readable throughout this function.
+    let Some(path) = (unsafe { path_bytes(path) }) else {
+        return;
+    };
+    let localization = if localized_path.data.is_null() && localized_path.length == 0 {
+        None
+    } else {
+        // SAFETY: Both inputs remain readable throughout this function.
+        let Some(path) = (unsafe { path_bytes(localized_path) }) else {
+            return;
+        };
+        Some(path)
+    };
+    read(path, localization, visit);
 }
 
 /// Visits an installed bundle revision and, when include_icon is one, metadata.

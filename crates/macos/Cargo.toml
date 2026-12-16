@@ -19,10 +19,17 @@ objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
   "block2",
   "libc",
 ] }
+objc2-core-foundation = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CFBundle",
+  "CFDictionary",
+  "CFURL",
+] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "std",
   "NSArray",
   "NSBundle",
+  "NSCharacterSet",
   "NSData",
   "NSDate",
   "NSDictionary",
@@ -31,6 +38,7 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSKeyValueObserving",
   "NSLocale",
   "NSNotification",
+  "NSObjCRuntime",
   "NSOperation",
   "NSPathUtilities",
   "NSPropertyList",
@@ -38,4 +46,5 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "NSString",
   "NSURL",
   "block2",
+  "objc2-core-foundation",
 ] }

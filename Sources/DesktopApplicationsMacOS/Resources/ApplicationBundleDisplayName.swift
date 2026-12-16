@@ -1,14 +1,36 @@
+import CDesktopApplications
 import DesktopApplications
 import Foundation
 
-/// Reads the explicitly supplied bundle, without resolving another installed or running copy.
+/// Reads a selected bundle without a running or registered application lookup.
 public enum ApplicationBundleDisplayName {
-  public static func displayName(for bundle: Bundle, applicationURL: URL) -> String {
-    let candidates = ["CFBundleDisplayName", "CFBundleName"].flatMap { key in
-      [bundle.object(forInfoDictionaryKey: key) as? String, bundle.infoDictionary?[key] as? String]
+  public struct SelectedInfo: Sendable {
+    public let bundleIdentifier: String?
+    public let displayName: String
+    public let launchTarget: String?
+  }
+
+  public static func selectedInfo(at applicationURL: URL) -> SelectedInfo? {
+    guard applicationURL.isFileURL, let bundle = Bundle(url: applicationURL) else { return nil }
+    let metadata = ApplicationBundlePolicy.selectedBundleMetadata(
+      at: applicationURL,
+      localizedInfoURL: bundle.url(forResource: "InfoPlist", withExtension: "strings"))
+    let launchTarget: String?
+    if applicationURL.pathExtension.lowercased() == "app" {
+      launchTarget =
+        switch metadata?.launchTarget {
+        case DesktopApplicationsBundleSelectedLaunchTarget_Identifier: metadata?.bundleIdentifier
+        case DesktopApplicationsBundleSelectedLaunchTarget_SelectedPath: applicationURL.path
+        default: nil
+        }
+    } else {
+      launchTarget = nil
     }
-    return ApplicationBundlePolicy.displayName(from: candidates)
-      ?? applicationURL.deletingPathExtension().lastPathComponent
+    return SelectedInfo(
+      bundleIdentifier: metadata?.bundleIdentifier,
+      displayName: metadata?.displayName
+        ?? applicationURL.deletingPathExtension().lastPathComponent,
+      launchTarget: launchTarget)
   }
 
   static func installedInfo(

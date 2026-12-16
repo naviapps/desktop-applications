@@ -95,14 +95,15 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 18 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 19 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
 bytes. Other strings use UTF-8.
 
 `desktop_applications_bundle_launch_plan`, `desktop_applications_bundle_metadata`,
-`desktop_applications_bundle_installed_name` and `desktop_applications_bundle_probe`
+`desktop_applications_bundle_installed_name`, `desktop_applications_bundle_selected` and
+`desktop_applications_bundle_probe`
 supply borrowed views to synchronous visitors. Copy any retained values inside
 the visitor. Bundle reads use the selected path and only run on macOS. The launch
 plan, display-name admission, and registration fallback are platform-independent.

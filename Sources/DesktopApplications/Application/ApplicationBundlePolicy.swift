@@ -24,24 +24,43 @@ package enum ApplicationBundlePolicy {
   }
 
   package static func installedInfo(at url: URL, localizedInfoURL: URL?) -> InstalledInfo {
-    withBundlePath(url) { path in
-      func read(_ localization: DesktopApplicationsResourceText) -> InstalledInfo {
-        var info = InstalledInfo()
-        withUnsafeMutablePointer(to: &info) { output in
-          desktop_applications_bundle_installed_name(path, localization, output) {
-            context, identifier, name in
-            context?.assumingMemoryBound(to: InstalledInfo.self).pointee = InstalledInfo(
-              bundleIdentifier: ApplicationBundlePolicy.copyText(identifier),
-              displayName: ApplicationBundlePolicy.copyText(name))
-          }
+    withBundlePaths(url, localizedInfoURL) { path, localization in
+      var info = InstalledInfo()
+      withUnsafeMutablePointer(to: &info) { output in
+        desktop_applications_bundle_installed_name(path, localization, output) {
+          context, identifier, name in
+          context?.assumingMemoryBound(to: InstalledInfo.self).pointee = InstalledInfo(
+            bundleIdentifier: ApplicationBundlePolicy.copyText(identifier),
+            displayName: ApplicationBundlePolicy.copyText(name))
         }
-        return info
       }
-      if let localizedInfoURL, let info = withBundlePath(localizedInfoURL, read) {
-        return info
-      }
-      return read(DesktopApplicationsResourceText(data: nil, length: 0))
+      return info
     } ?? InstalledInfo()
+  }
+
+  package struct SelectedBundleMetadata {
+    package let bundleIdentifier: String?
+    package let displayName: String?
+    package let launchTarget: DesktopApplicationsBundleSelectedLaunchTarget
+  }
+
+  package static func selectedBundleMetadata(at url: URL, localizedInfoURL: URL?)
+    -> SelectedBundleMetadata?
+  {
+    withBundlePaths(url, localizedInfoURL) { path, localization -> SelectedBundleMetadata? in
+      var metadata: SelectedBundleMetadata?
+      withUnsafeMutablePointer(to: &metadata) { output in
+        desktop_applications_bundle_selected(path, localization, output) {
+          context, identifier, name, target in
+          context?.assumingMemoryBound(to: SelectedBundleMetadata?.self).pointee =
+            SelectedBundleMetadata(
+              bundleIdentifier: ApplicationBundlePolicy.copyText(identifier),
+              displayName: ApplicationBundlePolicy.copyText(name),
+              launchTarget: target)
+        }
+      }
+      return metadata
+    } ?? nil
   }
 
   package struct ResourceProbe: Sendable {
@@ -69,6 +88,24 @@ package enum ApplicationBundlePolicy {
       }
       return probe
     } ?? nil
+  }
+
+  private static func withBundlePaths<Value>(
+    _ url: URL, _ localizedInfoURL: URL?,
+    _ read: (DesktopApplicationsResourceText, DesktopApplicationsResourceText) -> Value
+  ) -> Value? {
+    withBundlePath(url) { path in
+      if let localizedInfoURL,
+        let result = withBundlePath(
+          localizedInfoURL,
+          {
+            read(path, $0)
+          })
+      {
+        return result
+      }
+      return read(path, DesktopApplicationsResourceText(data: nil, length: 0))
+    }
   }
 
   private static func withBundlePath<Value>(
