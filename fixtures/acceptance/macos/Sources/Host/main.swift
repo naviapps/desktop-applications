@@ -87,9 +87,24 @@ func run() async throws {
     } else {
       try require(
         LSRegisterURL(target as CFURL, true) == noErr, "Could not register the owned Target")
-      try await wait(message: "Launch Services did not resolve the owned Target") {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)?.standardizedFileURL
-          == target.standardizedFileURL
+      let workspace = NSWorkspace.shared
+      let targetPath = target.resolvingSymlinksInPath().path
+      var registrations: [URL] = []
+      do {
+        try await wait {
+          let preferred = workspace.urlForApplication(withBundleIdentifier: bundle)
+          registrations =
+            [preferred].compactMap { $0 }
+            + workspace.urlsForApplications(withBundleIdentifier: bundle)
+          return !registrations.isEmpty
+            && registrations.allSatisfy {
+              $0.resolvingSymlinksInPath().path == targetPath
+            }
+        }
+      } catch {
+        throw AcceptanceError.failed(
+          "Launch Services did not resolve only the owned Target at \(targetPath). Found \(registrations)"
+        )
       }
       launched = try await manager.openRegisteredApplication(
         bundleIdentifier: " \(bundle)\n", configuration: configuration)

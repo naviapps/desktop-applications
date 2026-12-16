@@ -47,6 +47,8 @@ def main(argv=None):
                     "CFBundleExecutable": "Target",
                     "CFBundleName": "DesktopApplications Target",
                     "CFBundlePackageType": "APPL",
+                    "CFBundleShortVersionString": "1.0",
+                    "CFBundleVersion": "1",
                     "LSMinimumSystemVersion": "26.0",
                 }
             )
