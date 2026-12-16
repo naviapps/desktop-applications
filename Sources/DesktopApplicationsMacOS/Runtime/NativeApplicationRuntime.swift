@@ -169,7 +169,7 @@ enum NativeApplicationRuntime {
     }
   }
 
-  private static func readObjects(
+  static func readObjects(
     _ read: (UnsafeMutableRawPointer, DesktopApplicationsMacosObjectVisitor) -> Void
   ) -> [AnyObject] {
     guard isCompatible else { return [] }
@@ -197,7 +197,7 @@ enum NativeApplicationRuntime {
     }
   }
 
-  private static func withText<Value>(
+  static func withText<Value>(
     _ text: String, _ body: (DesktopApplicationsResourceText) -> Value
   ) -> Value {
     var text = text

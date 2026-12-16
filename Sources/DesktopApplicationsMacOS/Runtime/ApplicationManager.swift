@@ -1,5 +1,4 @@
 import AppKit
-import DesktopApplications
 
 /// Provides AppKit-backed application runtime operations.
 @MainActor
@@ -18,12 +17,5 @@ public struct ApplicationManager {
   ) {
     self.workspace = workspace
     self.dependencies = dependencies
-  }
-
-  static func requestResult<Failure: Error>(
-    isAccepted: Bool,
-    rejectedError: Failure
-  ) -> ApplicationRequestResult<Failure> {
-    isAccepted ? .requestAccepted : .failed(rejectedError)
   }
 }

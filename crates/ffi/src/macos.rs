@@ -20,7 +20,7 @@ use crate::{MAX_REQUEST_BYTES, ResourceText, bundle::text};
 
 pub type MacosObjectVisitor = Option<extern "C" fn(context: *mut c_void, object: *const c_void)>;
 
-fn visit_objects<T: Message, I: IntoIterator<Item = Retained<T>>>(
+pub(super) fn visit_objects<T: Message, I: IntoIterator<Item = Retained<T>>>(
     context: *mut c_void,
     visit: MacosObjectVisitor,
     query: impl FnOnce() -> Option<I> + UnwindSafe,

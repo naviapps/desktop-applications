@@ -44,20 +44,11 @@ final class ApplicationManagerOpeningCancellationTests: XCTestCase {
     XCTAssertEqual(resumptions, 1)
   }
 
-  func testAlreadyCancelledOpeningDoesNotLookUpOrRequestApplication() async throws {
+  func testAlreadyCancelledOpeningDoesNotDispatch() async throws {
     let applicationURL = try temporaryApplicationBundleURL()
-    var lookups = 0
     var requests = 0
     let manager = ApplicationManager(
       dependencies: ApplicationManagerDependencies(
-        installedApplicationURL: { _, _ in
-          lookups += 1
-          return applicationURL
-        },
-        installedApplicationURLs: { _, _ in
-          lookups += 1
-          return [applicationURL]
-        },
         requestConfiguredApplicationOpening: { _, _, _, completion in
           requests += 1
           completion(true)
@@ -83,62 +74,7 @@ final class ApplicationManagerOpeningCancellationTests: XCTestCase {
       let wasCancelled = await task.value
       XCTAssertTrue(wasCancelled)
     }
-    XCTAssertEqual(lookups, 0)
     XCTAssertEqual(requests, 0)
-  }
-
-  func testCancellationDuringValidationPreventsDispatch() async throws {
-    let applicationURL = try temporaryApplicationBundleURL()
-    var requests = 0
-    let manager = ApplicationManager(
-      dependencies: ApplicationManagerDependencies(
-        requestConfiguredApplicationOpening: { _, _, _, completion in
-          requests += 1
-          completion(true)
-        },
-        pathIsDirectory: { _ in
-          withUnsafeCurrentTask { $0?.cancel() }
-          return true
-        }
-      )
-    )
-    let task = Task { @MainActor in
-      do {
-        _ = try await manager.openApplication(
-          at: applicationURL, configuration: NSWorkspace.OpenConfiguration())
-        return false
-      } catch {
-        return true
-      }
-    }
-    let wasCancelled = await task.value
-    XCTAssertTrue(wasCancelled)
-    XCTAssertEqual(requests, 0)
-  }
-
-  func testCancellationDuringFailedURLValidationTakesPrecedenceOverValidationFailure() async {
-    let manager = ApplicationManager(
-      dependencies: ApplicationManagerDependencies(
-        requestConfiguredApplicationOpening: { _, _, _, _ in
-          XCTFail("Cancelled validation must not dispatch")
-        },
-        pathIsDirectory: { _ in
-          withUnsafeCurrentTask { $0?.cancel() }
-          return nil
-        }
-      )
-    )
-    let task = Task { @MainActor in
-      do {
-        _ = try await manager.openApplication(
-          at: URL(fileURLWithPath: "/missing.app"), configuration: NSWorkspace.OpenConfiguration())
-        return false
-      } catch {
-        return true
-      }
-    }
-    let wasCancelled = await task.value
-    XCTAssertTrue(wasCancelled)
   }
 
   func testLateCallbacksCannotCompleteThePendingNextRequest() async throws {

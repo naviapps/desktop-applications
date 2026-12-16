@@ -1,18 +1,22 @@
-//! AppKit application discovery, identity, observation and control on macOS 26 and later.
+//! AppKit application discovery, opening, identity, observation and control.
 #![cfg(target_os = "macos")]
 
 use desktop_applications::{
     ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
 };
 use objc2::rc::{Retained, autoreleasepool};
-pub use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+pub use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration,
+};
 pub use objc2_foundation::NSURL;
 use objc2_foundation::{NSRange, NSString};
 use std::ptr::NonNull;
 
+pub mod bundle_metadata;
 mod control;
 mod events;
 mod instance;
+mod opening;
 mod running_changes;
 #[cfg(test)]
 mod tests;
@@ -23,6 +27,11 @@ pub use control::{
 };
 pub use events::{ApplicationEventSubscription, observe_application_events};
 pub use instance::RunningApplicationInstance;
+pub use opening::{
+    ApplicationOpeningError, ApplicationOpeningSource, ApplicationOpeningTarget,
+    ResolvedApplicationOpening, installed_application_url_by_name, request_application_opening,
+    resolve_application_opening,
+};
 pub use running_changes::RunningApplicationChanges;
 
 /// Returns the current application's snapshot if it has a live process.

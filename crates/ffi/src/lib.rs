@@ -1,9 +1,9 @@
 //! Native C interfaces for application identity, bundle queries and resources.
 mod bundle;
 #[cfg(target_os = "macos")]
-use std::panic::catch_unwind;
+use desktop_applications_macos::bundle_metadata;
 #[cfg(target_os = "macos")]
-mod bundle_metadata;
+use std::panic::catch_unwind;
 mod identity;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -13,6 +13,8 @@ mod macos_control;
 mod macos_events;
 #[cfg(target_os = "macos")]
 mod macos_instance;
+#[cfg(target_os = "macos")]
+mod macos_opening;
 #[cfg(target_os = "macos")]
 mod macos_running_changes;
 #[cfg(target_os = "macos")]
@@ -29,6 +31,8 @@ pub use macos_events::*;
 #[cfg(target_os = "macos")]
 pub use macos_instance::*;
 #[cfg(target_os = "macos")]
+pub use macos_opening::*;
+#[cfg(target_os = "macos")]
 pub use macos_running_changes::*;
 #[cfg(target_os = "macos")]
 pub use observer_context::MacosObserverContextDestructor;
@@ -39,7 +43,7 @@ mod transport_tests;
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 15u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 16u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {

@@ -1,24 +1,23 @@
+import DesktopApplicationsMacOS
 import XCTest
 
-@testable import DesktopApplicationsMacOS
-
-final class ApplicationBundleResolverTests: XCTestCase {
-  func testURLForApplicationNamedPreservesNonWhitespaceUnicodeFromRust() throws {
+@MainActor
+final class NamedApplicationQueryTests: XCTestCase {
+  func testURLForApplicationNamedPreservesZeroWidthSpace() throws {
     let directory = try temporaryFixtureDirectory()
     let name = "\u{200B}Example"
     let target = try createApplicationBundle(named: name + ".app", in: directory)
     _ = try createApplicationBundle(named: "Example.app", in: directory)
-    let resolver = ApplicationBundleResolver(searchDirectories: [directory.path])
-    XCTAssertEqual(
-      standardizedPath(resolver.urlForApplication(named: name)), standardizedPath(target))
+    let result = ApplicationManager().installedApplicationURL(
+      named: name, searchDirectories: [directory.path])
+    XCTAssertEqual(standardizedPath(result), standardizedPath(target))
   }
 
   func testURLForApplicationNamedFindsApplicationBundleInSearchDirectory() throws {
     let searchDirectory = try temporaryFixtureDirectory()
     let appURL = try createApplicationBundle(named: "Example.app", in: searchDirectory)
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "Example")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Example", searchDirectories: [searchDirectory.path])
 
     XCTAssertEqual(standardizedPath(resolvedURL), standardizedPath(appURL))
   }
@@ -28,13 +27,8 @@ final class ApplicationBundleResolverTests: XCTestCase {
     let secondSearchDirectory = try temporaryFixtureDirectory()
     let firstAppURL = try createApplicationBundle(named: "Example.app", in: firstSearchDirectory)
     _ = try createApplicationBundle(named: "Example.app", in: secondSearchDirectory)
-    let resolver = ApplicationBundleResolver(
-      searchDirectories: [
-        firstSearchDirectory.path,
-        secondSearchDirectory.path,
-      ])
-
-    let resolvedURL = resolver.urlForApplication(named: "Example")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Example", searchDirectories: [firstSearchDirectory.path, secondSearchDirectory.path])
 
     XCTAssertEqual(standardizedPath(resolvedURL), standardizedPath(firstAppURL))
   }
@@ -47,18 +41,16 @@ final class ApplicationBundleResolverTests: XCTestCase {
       try? FileManager.default.removeItem(at: searchDirectory)
     }
     let appURL = try createApplicationBundle(named: "Example.app", in: searchDirectory)
-    let resolver = ApplicationBundleResolver(searchDirectories: ["~/\(directoryName)"])
-
-    let resolvedURL = resolver.urlForApplication(named: "Example")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Example", searchDirectories: ["~/\(directoryName)"])
 
     XCTAssertEqual(standardizedPath(resolvedURL), standardizedPath(appURL))
   }
 
   func testURLForApplicationNamedReturnsNilWhenApplicationBundleIsMissing() throws {
     let searchDirectory = try temporaryFixtureDirectory()
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "Missing")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Missing", searchDirectories: [searchDirectory.path])
 
     XCTAssertNil(resolvedURL)
   }
@@ -67,9 +59,8 @@ final class ApplicationBundleResolverTests: XCTestCase {
     let searchDirectory = try temporaryFixtureDirectory()
     let fileURL = searchDirectory.appendingPathComponent("Example.app")
     XCTAssertTrue(FileManager.default.createFile(atPath: fileURL.path, contents: Data()))
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "Example")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Example", searchDirectories: [searchDirectory.path])
 
     XCTAssertNil(resolvedURL)
   }
@@ -77,9 +68,8 @@ final class ApplicationBundleResolverTests: XCTestCase {
   func testURLForApplicationNamedAcceptsCaseInsensitiveAppSuffix() throws {
     let searchDirectory = try temporaryFixtureDirectory()
     let appURL = try createApplicationBundle(named: "Example.APP", in: searchDirectory)
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "Example.APP")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "Example.APP", searchDirectories: [searchDirectory.path])
 
     XCTAssertEqual(standardizedPath(resolvedURL), standardizedPath(appURL))
   }
@@ -90,9 +80,8 @@ final class ApplicationBundleResolverTests: XCTestCase {
     let escapedAppURL = parentDirectory.appendingPathComponent("Escaped.app")
     try FileManager.default.createDirectory(at: searchDirectory, withIntermediateDirectories: true)
     try createDirectory(at: escapedAppURL)
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "../Escaped")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "../Escaped", searchDirectories: [searchDirectory.path])
 
     XCTAssertNil(resolvedURL)
   }
@@ -100,9 +89,8 @@ final class ApplicationBundleResolverTests: XCTestCase {
   func testURLForApplicationNamedRejectsTildePrefixedNames() throws {
     let searchDirectory = try temporaryFixtureDirectory()
     _ = try createApplicationBundle(named: "~Example.app", in: searchDirectory)
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
-
-    let resolvedURL = resolver.urlForApplication(named: "~Example")
+    let resolvedURL = ApplicationManager().installedApplicationURL(
+      named: "~Example", searchDirectories: [searchDirectory.path])
 
     XCTAssertNil(resolvedURL)
   }
@@ -110,10 +98,11 @@ final class ApplicationBundleResolverTests: XCTestCase {
   func testURLForApplicationNamedDoesNotSubstituteTrimmedNames() throws {
     let searchDirectory = try temporaryFixtureDirectory()
     _ = try createApplicationBundle(named: "Example.app", in: searchDirectory)
-    let resolver = ApplicationBundleResolver(searchDirectories: [searchDirectory.path])
+    let manager = ApplicationManager()
 
     for name in ["", " Example "] {
-      let resolvedURL = resolver.urlForApplication(named: name)
+      let resolvedURL = manager.installedApplicationURL(
+        named: name, searchDirectories: [searchDirectory.path])
 
       XCTAssertNil(resolvedURL)
     }

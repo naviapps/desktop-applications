@@ -3,67 +3,6 @@ import Darwin
 import Foundation
 
 package enum ApplicationBundlePolicy {
-  package struct LaunchPlan: Sendable {
-    package enum Kind: Sendable {
-      case invalidPath, explicitPath, search
-    }
-
-    package enum Lookup: Sendable {
-      case registered, named
-    }
-
-    package let kind: Kind
-    package let order: [Lookup]
-    package let bundleFileName: String?
-  }
-
-  package struct RegistrationFailure: Sendable {
-    package let tryAnotherRegistration: Bool
-    package let tryInstalledName: Bool
-  }
-
-  package static func launchPlan(for target: String) -> LaunchPlan? {
-    guard NativeCore.isCompatible else { return nil }
-    var plan: LaunchPlan?
-    withUnsafeMutablePointer(to: &plan) { output in
-      withNativeText(target) { text in
-        desktop_applications_bundle_launch_plan(text, output) { context, kind, fileName in
-          let result: LaunchPlan
-          switch kind {
-          case DesktopApplicationsBundleLaunchKind_InvalidPath:
-            result = LaunchPlan(kind: .invalidPath, order: [], bundleFileName: nil)
-          case DesktopApplicationsBundleLaunchKind_ExplicitPath:
-            result = LaunchPlan(kind: .explicitPath, order: [], bundleFileName: nil)
-          case DesktopApplicationsBundleLaunchKind_RegisteredFirst:
-            result = LaunchPlan(
-              kind: .search, order: [.registered, .named],
-              bundleFileName: ApplicationBundlePolicy.copyText(fileName))
-          case DesktopApplicationsBundleLaunchKind_NamedFirst:
-            result = LaunchPlan(
-              kind: .search, order: [.named, .registered],
-              bundleFileName: ApplicationBundlePolicy.copyText(fileName))
-          default:
-            return
-          }
-          context?.assumingMemoryBound(to: LaunchPlan?.self).pointee = result
-        }
-      }
-    }
-    return plan
-  }
-
-  package static func registrationFailure(
-    _ error: ApplicationLaunchError
-  ) -> RegistrationFailure {
-    guard NativeCore.isCompatible else {
-      return RegistrationFailure(tryAnotherRegistration: false, tryInstalledName: false)
-    }
-    let result = withNativeText(error.rawValue, desktop_applications_bundle_registration_fallback)
-    return RegistrationFailure(
-      tryAnotherRegistration: result.try_another_registration == 1,
-      tryInstalledName: result.try_installed_name == 1)
-  }
-
   package static func displayName(from candidates: [String?]) -> String? {
     guard NativeCore.isCompatible else { return nil }
     for case let candidate? in candidates {
@@ -103,18 +42,6 @@ package enum ApplicationBundlePolicy {
       }
       return read(DesktopApplicationsResourceText(data: nil, length: 0))
     } ?? InstalledInfo()
-  }
-
-  package static func canOpenBundle(_ url: URL, expectedIdentifier: String?) -> Bool {
-    withBundlePath(url) { path in
-      guard let expectedIdentifier else {
-        return desktop_applications_bundle_can_open(path.data, path.length, nil) == 1
-      }
-      return withNativeText(expectedIdentifier) { text in
-        var expected = text
-        return desktop_applications_bundle_can_open(path.data, path.length, &expected) == 1
-      }
-    } ?? false
   }
 
   package struct ResourceProbe: Sendable {

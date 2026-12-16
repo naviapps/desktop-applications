@@ -1,6 +1,6 @@
 //! Bounded macOS bundle metadata reads that bypass the NSBundle cache.
 
-use crate::MAX_REQUEST_BYTES;
+use crate::bundle_identifier_matches;
 use desktop_applications::select_display_name;
 use objc2::{rc::autoreleasepool, runtime::Bool};
 use objc2_foundation::{
@@ -20,27 +20,28 @@ use std::{
 };
 
 const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_NAME_BYTES: usize = 8 * 1024 * 1024;
 const IDENTIFIER_KEY: &str = "CFBundleIdentifier";
 const ICON_FILE_KEY: &str = "CFBundleIconFile";
 const DISPLAY_NAME_KEY: &str = "CFBundleDisplayName";
 const NAME_KEY: &str = "CFBundleName";
 
 #[derive(Clone, Copy)]
-pub(super) enum MetadataFields {
+pub enum MetadataFields {
     Icon,
     All,
 }
 
 #[derive(Default)]
-pub(super) struct Metadata {
-    pub(super) identifier: Option<String>,
+pub struct Metadata {
+    pub identifier: Option<String>,
     icon_file: Option<String>,
     display_name: Option<String>,
     name: Option<String>,
 }
 
 impl Metadata {
-    pub(super) fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
+    pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
         [
             (DISPLAY_NAME_KEY, self.display_name.as_deref()),
             (ICON_FILE_KEY, self.icon_file.as_deref()),
@@ -52,12 +53,12 @@ impl Metadata {
     }
 }
 
-pub(super) struct ResourceProbe {
-    pub(super) revision: String,
-    pub(super) info: Option<Metadata>,
+pub struct ResourceProbe {
+    pub revision: String,
+    pub info: Option<Metadata>,
 }
 
-pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
+pub fn lookup(path: &[u8], installed: bool) -> Metadata {
     let path = Path::new(OsStr::from_bytes(path));
     if installed {
         metadata(&info_plist(path), MetadataFields::All)
@@ -66,12 +67,12 @@ pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
     }
 }
 
-pub(super) struct InstalledName {
-    pub(super) identifier: Option<String>,
-    pub(super) display_name: Option<String>,
+pub struct InstalledName {
+    pub identifier: Option<String>,
+    pub display_name: Option<String>,
 }
 
-pub(super) fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
+pub fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
     fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
         [DISPLAY_NAME_KEY, NAME_KEY].map(|key| bounded_string(plist, key))
     }
@@ -100,10 +101,26 @@ pub(super) fn installed_name(path: &[u8], localization: Option<&[u8]>) -> Instal
 
 fn bounded_string(plist: &NSDictionary, key: &str) -> Option<String> {
     let value = string(plist, key)?.to_string();
-    (value.len() <= MAX_REQUEST_BYTES).then_some(value)
+    (value.len() <= MAX_NAME_BYTES).then_some(value)
 }
 
-pub(super) fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
+pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&str>) -> bool {
+    let mut buffer = [0; libc::PATH_MAX as usize];
+    // SAFETY: The supplied buffer is writable for the reported length.
+    if !url.isFileURL()
+        || !unsafe {
+            url.getFileSystemRepresentation_maxLength(
+                NonNull::from(&mut buffer[..]).cast(),
+                buffer.len(),
+            )
+        }
+    {
+        return false;
+    }
+    CStr::from_bytes_until_nul(&buffer).is_ok_and(|path| can_open(path, expected_identifier))
+}
+
+pub fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
     autoreleasepool(|_| {
         let directory = Path::new(OsStr::from_bytes(path.to_bytes()));
         if !directory.is_absolute() {
@@ -112,12 +129,9 @@ pub(super) fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
         if let Some(expected) = expected_identifier {
             // The identifier must come from fresh bytes, before consulting NSBundle's cache.
             let matches = read(&info_plist(directory), |plist| {
-                let expected = NSString::from_str(expected).precomposedStringWithCanonicalMapping();
-                string(plist, IDENTIFIER_KEY).is_some_and(|identifier| {
-                    identifier
-                        .precomposedStringWithCanonicalMapping()
-                        .isEqualToString(&expected)
-                })
+                let expected = NSString::from_str(expected);
+                string(plist, IDENTIFIER_KEY)
+                    .is_some_and(|identifier| bundle_identifier_matches(&identifier, &expected))
             });
             if matches != Some(true) {
                 return false;
@@ -193,7 +207,7 @@ fn file_stamp(path: &Path) -> String {
     revision
 }
 
-pub(super) fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<ResourceProbe> {
+pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<ResourceProbe> {
     let bundle = Path::new(OsStr::from_bytes(path));
     if !bundle.exists() {
         return None;

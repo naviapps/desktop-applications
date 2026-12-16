@@ -9,10 +9,12 @@ import XCTest
 final class ApplicationManagerOpeningValidationTests: XCTestCase {
 
   func testValidatesBundleIdentifierInputs() async throws {
-    try await assertOpeningApplicationValidationError(
-      bundleIdentifier: Self.blankBundleIdentifier,
-      .invalidBundleIdentifier
-    )
+    for identifier in ["   ", "com.example.app\0"] {
+      try await assertOpeningApplicationValidationError(
+        bundleIdentifier: identifier,
+        .invalidBundleIdentifier
+      )
+    }
   }
 
   func testValidatesApplicationBundleURLInputs() async throws {
@@ -26,8 +28,6 @@ final class ApplicationManagerOpeningValidationTests: XCTestCase {
       )
     }
   }
-
-  private static let blankBundleIdentifier = "   "
 }
 
 private enum InvalidApplicationBundleURLScenario: CaseIterable {

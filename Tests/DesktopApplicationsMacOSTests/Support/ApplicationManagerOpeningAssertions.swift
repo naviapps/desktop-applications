@@ -57,16 +57,8 @@ func applicationRuntimeRejectingOpeningRequestDependencies(
 ) -> ApplicationManager {
   ApplicationManager(
     dependencies: ApplicationManagerDependencies(
-      installedApplicationURL: { _, _ in
-        XCTFail("Invalid input should not perform an application lookup.", file: file, line: line)
-        return nil
-      },
-      installedApplicationURLs: { _, _ in
-        XCTFail("Invalid input should not perform an application lookup.", file: file, line: line)
-        return []
-      },
       requestConfiguredApplicationOpening: { _, _, _, completion in
-        XCTFail("Invalid input should not dispatch an opening request.", file: file, line: line)
+        XCTFail("Expected no opening request.", file: file, line: line)
         completion(false)
       }
     )

@@ -1,5 +1,5 @@
-import AppKit
 import DesktopApplications
+import Foundation
 import XCTest
 
 @testable import DesktopApplicationsMacOS
@@ -23,133 +23,68 @@ final class ApplicationManagerTargetLaunchTests: XCTestCase {
       let result = try await manager.launchApplication(url.path)
       XCTAssertEqual(result, .failed(expected), url.path)
     }
+
+    let malformed = try await manager.launchApplication(directory.path + "/Invalid\0.app")
+    XCTAssertEqual(malformed, .failed(.invalidPath))
   }
 
-  func testTildePathIsProbedOnceAndOpensTheSelectedCopy() async throws {
-    let name = "Explicit-\(UUID().uuidString).app"
-    let expanded = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name)
-    var checked: [String] = []
-    var opened: [String] = []
+  func testExplicitPathOpensTheSelectedCopyWithoutSubstitution() async throws {
+    let application = try temporaryApplicationBundleURL()
+    var requests: [String] = []
     let manager = ApplicationManager(
       dependencies: ApplicationManagerDependencies(
-        installedApplicationURL: { _, _ in
-          XCTFail("An explicit path must not consult application registrations.")
-          return nil
-        },
-        requestConfiguredApplicationOpening: { _, url, config, completion in
-          opened.append(url.path)
-          XCTAssertTrue(config.activates)
-          XCTAssertFalse(config.allowsRunningApplicationSubstitution)
+        requestConfiguredApplicationOpening: { _, url, configuration, completion in
+          requests.append(url.path)
+          XCTAssertTrue(configuration.activates)
+          XCTAssertFalse(configuration.allowsRunningApplicationSubstitution)
           completion(true)
-        },
-        pathIsDirectory: { url in
-          checked.append(url.path)
-          return true
-        },
-        canOpenBundle: { url, identifier in
-          XCTAssertEqual(url.path, expanded.path)
-          XCTAssertNil(identifier)
-          return true
         }))
 
-    let result = try await manager.launchApplication("~/\(name)")
+    let result = try await manager.launchApplication(application.path)
     XCTAssertEqual(result, .requestAccepted)
-    XCTAssertEqual(checked, [expanded.path])
-    XCTAssertEqual(opened, [expanded.path])
+    XCTAssertEqual(requests, [application.path])
   }
 
-  func testPlainAndDottedTargetsTryThePreferredSourceFirst() async throws {
-    let named = try temporaryApplicationBundleURL()
-    let dotted = named.lastPathComponent
-    let plain = named.deletingPathExtension().lastPathComponent
-    let directory = named.deletingLastPathComponent()
-    let registered = try temporaryApplicationBundleURL(bundleIdentifier: dotted)
+  func testPlainNameAndDottedFallbackOpenWithSubstitution() async throws {
+    let application = try temporaryApplicationBundleURL()
+    let directory = application.deletingLastPathComponent()
+    let plainName = application.deletingPathExtension().lastPathComponent
+    let dottedName = application.lastPathComponent
+    var requests: [String] = []
+    let manager = ApplicationManager(
+      dependencies: ApplicationManagerDependencies(
+        requestConfiguredApplicationOpening: { _, url, configuration, completion in
+          requests.append(url.path)
+          XCTAssertTrue(configuration.activates)
+          XCTAssertTrue(configuration.allowsRunningApplicationSubstitution)
+          completion(true)
+        }))
 
-    for (target, expected) in [(plain, named), (dotted, registered)] {
-      var lookups: [String] = []
-      var checked: [String] = []
-      var opened: [String] = []
-      let manager = ApplicationManager(
-        dependencies: ApplicationManagerDependencies(
-          installedApplicationURL: { _, identifier in
-            lookups.append(identifier)
-            return registered
-          },
-          requestConfiguredApplicationOpening: { _, url, config, completion in
-            opened.append(url.path)
-            XCTAssertTrue(config.activates)
-            XCTAssertTrue(config.allowsRunningApplicationSubstitution)
-            completion(true)
-          },
-          pathIsDirectory: { url in
-            checked.append(url.path)
-            return ApplicationBundleResolver.pathIsDirectory(url)
-          }))
-
+    for target in [plainName, dottedName] {
       let result = try await manager.launchApplication(target, searchDirectories: [directory.path])
       XCTAssertEqual(result, .requestAccepted)
-      XCTAssertEqual(lookups, target == plain ? [] : [target])
-      XCTAssertEqual(checked, [expected.path])
-      XCTAssertEqual(opened, [expected.path])
     }
+    XCTAssertEqual(requests, [application.path, application.path])
   }
 
-  func testUnresolvedPreferredSourceFallsBackInEitherOrder() async throws {
-    let named = try temporaryApplicationBundleURL()
-    let plain = "Registered"
-    let registered = try temporaryApplicationBundleURL(bundleIdentifier: plain)
-    var lookedUp: [String] = []
-    var opened: [String] = []
-    let manager = ApplicationManager(
-      dependencies: ApplicationManagerDependencies(
-        installedApplicationURL: { _, identifier in
-          lookedUp.append(identifier)
-          return identifier == plain ? registered : nil
-        },
-        requestConfiguredApplicationOpening: { _, url, _, completion in
-          opened.append(url.path)
-          completion(true)
-        }))
-
-    let dotted = named.lastPathComponent
-    let first = try await manager.launchApplication(
-      dotted, searchDirectories: [named.deletingLastPathComponent().path])
-    let second = try await manager.launchApplication(plain, searchDirectories: [])
-    let absent = try await manager.launchApplication("missing.example", searchDirectories: [])
-    XCTAssertEqual(first, .requestAccepted)
-    XCTAssertEqual(second, .requestAccepted)
-    XCTAssertEqual(absent, .failed(.unresolved))
-    XCTAssertEqual(lookedUp, [dotted, plain, "missing.example"])
-    XCTAssertEqual(opened, [named.path, registered.path])
+  func testMissingTargetIsUnresolved() async throws {
+    let name = "com.example.missing.\(UUID().uuidString)"
+    let manager = applicationRuntimeRejectingOpeningRequestDependencies()
+    let result = try await manager.launchApplication(name, searchDirectories: [])
+    XCTAssertEqual(result, .failed(.unresolved))
   }
 
-  func testStaleAndRejectedRegistrationsDontFallBackToTheName() async throws {
-    let named = try temporaryApplicationBundleURL()
-    let target = named.lastPathComponent
-    let stale = try temporaryApplicationBundleURL()
-    let registered = try temporaryApplicationBundleURL(bundleIdentifier: target)
-
-    for (url, error) in [
-      (stale, ApplicationLaunchError.invalidApplicationBundleURL),
-      (registered, .requestRejected),
-    ] {
-      var requested: [String] = []
-      let manager = ApplicationManager(
-        dependencies: ApplicationManagerDependencies(
-          installedApplicationURL: { _, _ in url },
-          requestConfiguredApplicationOpening: { _, url, _, completion in
-            requested.append(url.path)
-            completion(false)
-          }))
-
-      let result = try await manager.launchApplication(
-        target, searchDirectories: [named.deletingLastPathComponent().path])
-      XCTAssertEqual(result, .failed(.registeredOpenFailed(error)))
-      XCTAssertEqual(requested, error == .requestRejected ? [registered.path] : [])
-    }
+  func testNamedApplicationReportsRequestRejection() async throws {
+    let application = try temporaryApplicationBundleURL()
+    let manager = ApplicationOpeningRequestRecorder(result: false)
+      .runtimeRequestingConfiguredApplicationOpening()
+    let result = try await manager.launchApplication(
+      application.deletingPathExtension().lastPathComponent,
+      searchDirectories: [application.deletingLastPathComponent().path])
+    XCTAssertEqual(result, .failed(.namedOpenFailed(.requestRejected)))
   }
 
-  func testUnusableNamedApplicationDoesNotFallBackToRegistration() async throws {
+  func testUnusableNamedApplicationReportsValidationFailure() async throws {
     let named = try temporaryApplicationBundleURL(executableKind: .missing)
     let manager = applicationRuntimeRejectingOpeningRequestDependencies()
     let result = try await manager.launchApplication(

@@ -22,10 +22,10 @@ Compile both native executables with the same strict flags as the guest run:
 mise exec -- python3 -B fixtures/acceptance/macos/acceptance.py --build-only
 ```
 
-The cancellation observer uses `@testable import` to wrap the existing live
-opening dependency. Keep the default debug configuration, which enables
-testability. Every observed callback comes from the live AppKit adapter; the
-observer forwards it immediately without synthesizing or delaying callbacks.
+The cancellation observer uses `@testable import` to wrap the live opening
+dependency. Keep the default debug configuration, which enables testability.
+Every observed callback comes from the Rust AppKit adapter. The observer
+forwards it immediately.
 
 In the owned guest, select the native cancellation case:
 
@@ -58,13 +58,14 @@ outer temporary work root.
 
 ## Lifecycle acceptance
 
-The default run also opens the owned Target in accepting and refusing modes,
-records launch and termination notifications, and rejects a deliberately stale
-creation token. A termination-only subscriber receives the accepting Target's
-termination. Its consumer ends on cancellation before the all-events subscriber
-records the refusing Target's lifecycle. The fixture checks whether an accepted
-hide request makes the app hidden or AppKit also refuses the request for the
-same visible app. It requests activation, whose foreground effect depends on
+The default run opens the owned Target by URL in accepting mode and by the
+registered bundle identifier in refusing mode. Both launches pass their caller's
+configuration to AppKit. The Host records launch and termination notifications
+and rejects a deliberately stale creation token. A termination-only subscriber
+receives the accepting Target's termination. Its consumer ends on cancellation
+before the all-events subscriber records the refusing Target's lifecycle. The
+fixture checks whether an accepted hide request makes the app hidden or AppKit
+also refuses the request for the same visible app. It requests activation, whose foreground effect depends on
 OS policy. A detached task captures and rechecks the instance by PID before and
 after termination. The fixture verifies graceful termination in accepting mode,
 continued execution after a graceful refusal, and forced termination of the

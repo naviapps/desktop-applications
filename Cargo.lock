@@ -31,9 +31,7 @@ version = "0.1.0"
 dependencies = [
  "desktop-applications",
  "desktop-applications-macos",
- "libc",
  "objc2",
- "objc2-foundation",
 ]
 
 [[package]]
@@ -42,6 +40,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "desktop-applications",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -110,6 +109,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags",
+ "block2",
  "libc",
  "objc2",
  "objc2-foundation",

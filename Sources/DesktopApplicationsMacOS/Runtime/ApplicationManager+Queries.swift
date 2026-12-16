@@ -34,8 +34,8 @@ extension ApplicationManager {
   public func installedApplicationURL(
     named name: String, searchDirectories: [String] = defaultSearchDirectories
   ) -> URL? {
-    ApplicationBundleResolver(searchDirectories: searchDirectories)
-      .urlForApplication(named: name) { dependencies.pathIsDirectory($0) }
+    NativeApplicationRuntime.installedApplicationURL(
+      named: name, searchDirectories: searchDirectories)
   }
 
   /// Returns a snapshot for the current application, if it is available.

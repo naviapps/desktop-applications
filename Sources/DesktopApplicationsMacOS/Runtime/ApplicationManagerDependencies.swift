@@ -1,5 +1,4 @@
 import AppKit
-import DesktopApplications
 import Foundation
 
 struct ApplicationManagerDependencies {
@@ -25,10 +24,6 @@ struct ApplicationManagerDependencies {
       _ configuration: NSWorkspace.OpenConfiguration,
       _ completion: @escaping @Sendable (Bool) -> Void
     ) -> Void = { _, _, _, completion in completion(false) }
-  private(set) var pathIsDirectory: @MainActor @Sendable (URL) -> Bool? =
-    ApplicationBundleResolver.pathIsDirectory
-  private(set) var canOpenBundle: @MainActor @Sendable (URL, String?) -> Bool =
-    ApplicationBundlePolicy.canOpenBundle(_:expectedIdentifier:)
   static func live() -> Self {
     Self(
       usesNativeQueries: true,
@@ -41,11 +36,9 @@ struct ApplicationManagerDependencies {
           in: workspace, bundleIdentifier: bundleIdentifier)
       },
       requestConfiguredApplicationOpening: { workspace, url, configuration, completion in
-        workspace.openApplication(at: url, configuration: configuration) { application, error in
-          completion(application != nil && error == nil)
-        }
+        NativeApplicationRuntime.requestOpening(
+          in: workspace, at: url, configuration: configuration, completion: completion)
       }
     )
   }
-
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import DesktopApplications
 import DesktopApplicationsMacOS
 import Foundation
@@ -80,7 +81,19 @@ func run() async throws {
     ]
     if mode == "accept" { configuration.arguments.append(policyCommand.path) }
     configuration.createsNewApplicationInstance = true
-    let launched = try await manager.openApplication(at: target, configuration: configuration)
+    let launched: ApplicationRequestResult<ApplicationLaunchError>
+    if mode == "accept" {
+      launched = try await manager.openApplication(at: target, configuration: configuration)
+    } else {
+      try require(
+        LSRegisterURL(target as CFURL, true) == noErr, "Could not register the owned Target")
+      try await wait(message: "Launch Services did not resolve the owned Target") {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)?.standardizedFileURL
+          == target.standardizedFileURL
+      }
+      launched = try await manager.openRegisteredApplication(
+        bundleIdentifier: " \(bundle)\n", configuration: configuration)
+    }
     try require(launched == .requestAccepted, "Native launch was rejected")
     try await wait {
       FileManager.default.fileExists(atPath: receipt.path)

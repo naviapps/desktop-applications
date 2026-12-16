@@ -4,7 +4,7 @@ Application identity, discovery and lifecycle SDK with native Rust adapters for
 macOS and Windows, plus Swift and C interfaces on macOS.
 
 Rust owns identifier normalization, recorded process validation, macOS discovery,
-bundle lookup and display name policy, workspace observation, and bounded
+configured opening, workspace observation, bundle display names, and bounded
 resource-cache decisions. Native Rust adapters own OS application resources and effects. Hosts own
 application selection, product policy, permission prompts, persistence and UI.
 Window control belongs to
@@ -74,7 +74,7 @@ desktop-applications = { git = "https://github.com/naviapps/desktop-applications
 
 The [macOS crate](crates/macos/src/lib.rs) returns owned application snapshots,
 supports lightweight frontmost identifier queries, and accepts an explicit
-AppKit workspace for workspace queries.
+AppKit workspace for queries, observation, and configured opening.
 
 For C on macOS 26 or later, generate the XCFramework with
 `mise run prepare-native`, then install `CDesktopApplications.framework` from
@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 15 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 16 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -130,6 +130,12 @@ delivery. [Running-application observation](crates/ffi/src/macos_running_changes
 signals membership and activation-policy invalidation. Reconcile or cancel that
 subscription on the main thread, outside its callback. Cancel either token once.
 The native observer releases the caller's context after its final possible use.
+
+[Configured opening](crates/ffi/src/macos_opening.rs) resolves the target on
+the main thread and visits its validated URL and configuration synchronously.
+Retain those objects during the visit if dispatching later. The separate
+main-thread dispatch hands the configuration to AppKit. The completion may run
+on another thread, and its context stays owned until AppKit releases the block.
 
 Keep an independent resource-cache owner alive for all its queries;
 destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a
