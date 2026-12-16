@@ -7,12 +7,13 @@ use std::{
 
 use desktop_applications::ApplicationSnapshot;
 use desktop_applications_macos::{
-    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, current_application,
-    current_running_application, frontmost_application, frontmost_application_bundle_identifier,
-    frontmost_running_application, installed_application_url, installed_application_urls,
-    native_running_applications, running_application, running_application_for_process_identifier,
-    running_applications, running_applications_with_bundle_identifier,
-    running_display_names_with_bundle_identifier, snapshot, start_time,
+    DEFAULT_APPLICATION_SEARCH_DIRECTORIES, NSApplicationActivationPolicy, NSRunningApplication,
+    NSWorkspace, current_application, current_running_application, frontmost_application,
+    frontmost_application_bundle_identifier, frontmost_running_application,
+    installed_application_url, installed_application_urls, native_running_applications,
+    running_application, running_application_for_process_identifier, running_applications,
+    running_applications_with_bundle_identifier, running_display_names_with_bundle_identifier,
+    snapshot, start_time,
 };
 use objc2::{Message, rc::Retained};
 
@@ -217,6 +218,21 @@ pub unsafe extern "C" fn desktop_applications_macos_visit_snapshots(
 }
 
 pub type MacosTextVisitor = Option<extern "C" fn(context: *mut c_void, value: ResourceText)>;
+
+/// Visits the default application search directories in lookup order.
+/// # Safety
+/// The visitor must not unwind. Copy each borrowed string before it returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn desktop_applications_macos_visit_default_search_directories(
+    context: *mut c_void,
+    visit: MacosTextVisitor,
+) {
+    if let Some(visit) = visit {
+        for &directory in DEFAULT_APPLICATION_SEARCH_DIRECTORIES {
+            visit(context, text(Some(directory)));
+        }
+    }
+}
 
 /// Visits the live frontmost bundle identifier (0) or running display names
 /// for a supplied bundle identifier (1). A missing display name is a null

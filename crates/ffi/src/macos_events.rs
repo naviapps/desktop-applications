@@ -2,13 +2,14 @@ use std::{ffi::c_void, panic::catch_unwind, ptr};
 
 use desktop_applications::Lifecycle;
 use desktop_applications_macos::{
-    ApplicationEventSubscription, NSWorkspace, observe_application_events,
+    ApplicationEventSubscription, NSNotificationCenter, NSWorkspace, observe_application_events,
+    observe_resource_changes,
 };
 use objc2::MainThreadMarker;
 
 use crate::{
-    MacosObserverContextDestructor, MacosSnapshotView, macos::snapshot_view,
-    observer_context::MacosObserverContext,
+    MacosObserverContextDestructor, MacosSnapshotView, MacosTextVisitor, bundle::text,
+    macos::snapshot_view, observer_context::MacosObserverContext,
 };
 
 pub const DESKTOP_APPLICATIONS_MACOS_EVENT_LAUNCHED: u32 = 1;
@@ -80,9 +81,56 @@ pub unsafe extern "C" fn desktop_applications_macos_observe_events(
         .unwrap_or(ptr::null_mut())
 }
 
+/// Installs resource-change observers synchronously on the main thread. The
+/// workspace center delivers launch and termination changes, and the locale
+/// center delivers current-locale changes. Each main-queue callback receives
+/// the recorded bundle identifier, or a null text view for a global change.
+/// An empty identifier has a nonnull zero-length view. Null centers disable
+/// their respective observations. Returns null when no observer is installed.
+/// When provided, destroy_context is called once, including on failure and
+/// after any in-flight visitor ends.
+/// # Safety
+/// Each center is a null or live NSNotificationCenter pointer borrowed for
+/// this call. The context must be valid for each visit and destruction. The
+/// callbacks must not unwind, and the destructor may run on any thread. Copy
+/// the borrowed text before the visitor returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_macos_observe_resource_changes(
+    workspace_center: *const c_void,
+    locale_center: *const c_void,
+    visit: MacosTextVisitor,
+    context: *mut c_void,
+    destroy_context: MacosObserverContextDestructor,
+) -> *mut MacosEventSubscription {
+    let context = MacosObserverContext::new(context, destroy_context);
+    let subscribe = || {
+        let main_thread = MainThreadMarker::new()?;
+        let visit = visit?;
+        // SAFETY: The caller guarantees the center pointers.
+        let workspace_center = unsafe { workspace_center.cast::<NSNotificationCenter>().as_ref() };
+        let locale_center = unsafe { locale_center.cast::<NSNotificationCenter>().as_ref() };
+        let subscription = observe_resource_changes(
+            main_thread,
+            workspace_center,
+            locale_center,
+            move |identifier| {
+                visit(context.as_ptr(), text(identifier.as_deref()));
+            },
+        )?;
+        Some(Box::into_raw(Box::new(MacosEventSubscription {
+            _subscription: subscription,
+        })))
+    };
+    catch_unwind(subscribe)
+        .ok()
+        .flatten()
+        .unwrap_or(ptr::null_mut())
+}
+
 /// Removes the observers on any thread. A visitor already in flight may finish.
 /// # Safety
-/// Pass null or transfer a live subscription returned by observe_events exactly once.
+/// Pass null or transfer a live subscription returned by observe_events or
+/// observe_resource_changes exactly once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn desktop_applications_macos_cancel_events(
     subscription: *mut MacosEventSubscription,

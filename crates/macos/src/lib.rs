@@ -8,7 +8,7 @@ use objc2::rc::{Retained, autoreleasepool};
 pub use objc2_app_kit::{
     NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration,
 };
-pub use objc2_foundation::NSURL;
+pub use objc2_foundation::{NSNotificationCenter, NSURL};
 use objc2_foundation::{NSRange, NSString};
 use std::ptr::NonNull;
 
@@ -25,12 +25,14 @@ pub use control::{
     ApplicationControl, ApplicationControlError, activate_current_application,
     control_running_application,
 };
-pub use events::{ApplicationEventSubscription, observe_application_events};
+pub use events::{
+    ApplicationEventSubscription, observe_application_events, observe_resource_changes,
+};
 pub use instance::RunningApplicationInstance;
 pub use opening::{
     ApplicationOpeningError, ApplicationOpeningSource, ApplicationOpeningTarget,
-    ResolvedApplicationOpening, installed_application_url_by_name, request_application_opening,
-    resolve_application_opening,
+    DEFAULT_APPLICATION_SEARCH_DIRECTORIES, ResolvedApplicationOpening,
+    installed_application_url_by_name, request_application_opening, resolve_application_opening,
 };
 pub use running_changes::RunningApplicationChanges;
 

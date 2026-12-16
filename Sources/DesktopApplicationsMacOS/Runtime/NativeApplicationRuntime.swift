@@ -117,21 +117,31 @@ enum NativeApplicationRuntime {
   static func names(
     _ query: NameQuery, in workspace: NSWorkspace, bundleIdentifier: String = ""
   ) -> [String?] {
-    guard isCompatible else { return [] }
-    var names: [String?] = []
     withObject(workspace) { workspace in
       withText(bundleIdentifier) { identifier in
-        withUnsafeMutablePointer(to: &names) { output in
-          desktop_applications_macos_visit_names(
-            workspace, query.rawValue, identifier, output
-          ) { context, view in
-            context?.assumingMemoryBound(to: [String?].self).pointee.append(
-              NativeApplicationRuntime.copyText(view))
-          }
+        readTextValues {
+          desktop_applications_macos_visit_names(workspace, query.rawValue, identifier, $0, $1)
         }
       }
     }
-    return names
+  }
+
+  static var defaultSearchDirectories: [String] {
+    readTextValues(desktop_applications_macos_visit_default_search_directories).compactMap { $0 }
+  }
+
+  private static func readTextValues(
+    _ read: (UnsafeMutableRawPointer, DesktopApplicationsMacosTextVisitor) -> Void
+  ) -> [String?] {
+    guard isCompatible else { return [] }
+    var values: [String?] = []
+    withUnsafeMutablePointer(to: &values) { output in
+      read(output) { context, view in
+        context?.assumingMemoryBound(to: [String?].self).pointee.append(
+          NativeApplicationRuntime.copyText(view))
+      }
+    }
+    return values
   }
 
   private static func readSnapshots(

@@ -5,10 +5,8 @@ import Foundation
 
 extension ApplicationManager {
   /// Conventional macOS application search locations; callers may supply others.
-  public nonisolated static let defaultSearchDirectories = [
-    "/Applications", "/Applications/Utilities", "/System/Applications",
-    "/System/Applications/Utilities", "/System/Library/CoreServices", "~/Applications",
-  ]
+  public nonisolated static let defaultSearchDirectories =
+    NativeApplicationRuntime.defaultSearchDirectories
   /// Returns native application snapshots; the host selects its activation policy.
   public func runningApplications(activationPolicy: NSApplication.ActivationPolicy? = nil)
     -> [ApplicationSnapshot]

@@ -3,11 +3,11 @@
 AppKit application discovery, launch, control and lifecycle notifications.
 
 The manager is main-actor isolated and owns native application resources. Rust
-queries the supplied workspace, reads AppKit snapshots, and requests effects on
-the same application object it validated. The Swift adapter handles observation
-and asynchronous opening. Hosts
-choose application filtering, permission UX, persistence and product behavior. Window geometry and placement are
-provided by WindowManagement; URLs, folders and action plans belong to DesktopActions.
+queries the supplied workspace, reads AppKit snapshots, registers observers, and
+requests effects on the same application object it validated. The Swift adapter
+provides asynchronous streams and opening. Hosts choose application filtering,
+permission UX, persistence and product behavior. WindowManagement provides window
+geometry and placement. DesktopActions handles URLs, folders and action plans.
 
 Select a snapshot from `runningApplication(processIdentifier:)`,
 `runningApplications(bundleIdentifier:)` or another query before calling
@@ -105,8 +105,9 @@ func openSelectedApplication(_ applicationURL: URL) async throws(CancellationErr
 ## Native applications
 
 The name-based installed application lookup searches the supplied directories in
-order. A name containing U+0000 returns nil. Search directories containing
-U+0000 are skipped before native path conversion.
+order. The default locations come from the macOS Rust adapter. An explicit empty
+list skips name-based lookup. A name containing U+0000 returns nil. Search
+directories containing U+0000 are skipped before native path conversion.
 
 ## Display names and native icons
 
@@ -133,11 +134,13 @@ bundle, plist and localized-name file metadata. Installed resource lookup uses
 Icon lookups use one plist read for the declared icon path and identifier check.
 Installed name lookups select the name and validate the identifier from the same
 base plist read, with localized names from the strings file selected by Foundation.
-The adapter observes launch, termination and locale changes. Installed names
-read fresh plist bytes on a cache miss because Foundation caches bundle
-dictionaries. Call `invalidate(bundleIdentifier:)` after
-external edits not reflected in that metadata; omit the identifier to clear all
-resources. An invalid identifier leaves cached resources intact. Icon variants
+Rust observes launch, termination and locale changes on the main queue. Launch
+and termination invalidate all cached variants for the reported bundle identifier.
+A missing identifier or locale change clears the cache. Installed names read fresh
+plist bytes on a cache miss because Foundation caches bundle dictionaries. Call
+`invalidate(bundleIdentifier:)` after external edits that leave the metadata
+unchanged. Omit the identifier to clear all resources. An invalid identifier
+leaves cached resources intact. Icon variants
 include application appearance. Invalidating a cache does not force a host view
 to redraw or flush the operating system's own caches.
 

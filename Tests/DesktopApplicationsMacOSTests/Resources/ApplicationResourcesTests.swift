@@ -328,38 +328,104 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertTrue(resources.icon(forBundleIdentifier: baseIdentifier) === icon)
   }
 
-  func testLifecycleAndLocaleInvalidationAreOwnedBySDKAndObserversRelease() {
-    let workspace = NotificationCenter()
-    let locale = NotificationCenter()
-    var loads = 0
-    var resources: ApplicationResources? = ApplicationResources(
-      dependencies: ApplicationResourcesDependencies(
-        runningDisplayNames: { _ in [] },
-        installedApplicationURL: { _ in URL(fileURLWithPath: "/selected.app") },
-        displayName: { _, _ in nil },
-        icon: { _ in
-          loads += 1
-          return NSImage()
-        },
-        resourceProbe: { _, _ in .init(revision: "1") }), workspaceNotificationCenter: workspace,
-      localeNotificationCenter: locale)
-    weak let released = resources
-    XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
-    XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
-    XCTAssertEqual(loads, 1)
-    for name in [
-      NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
-    ] {
-      workspace.post(name: name, object: nil)
-      XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
+  func testLifecycleInvalidationRefreshesOnlyMatchingResourcesBeforePostReturns() throws {
+    let workspace = TestApplicationEventNotificationCenter()
+    let target = "com.example.target"
+    let unrelated = "com.example.unrelated"
+    var displayName = "Original"
+    let resources = observedResources(workspace: workspace, displayName: { displayName })
+    var targetIcon = try XCTUnwrap(resources.icon(forBundleIdentifier: target))
+    let unrelatedIcon = try XCTUnwrap(resources.icon(forBundleIdentifier: unrelated))
+    XCTAssertEqual(resources.displayName(forBundleIdentifier: target), "Original")
+    XCTAssertEqual(resources.displayName(forBundleIdentifier: unrelated), "Original")
+
+    displayName = "Updated"
+    for invalid in ["", " \n", "com.example\0.app"] {
+      workspace.post(
+        name: NSWorkspace.didLaunchApplicationNotification, object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: ResourceNotificationApplication(invalid)])
+      XCTAssertEqual(resources.displayName(forBundleIdentifier: target), "Original")
+      XCTAssertEqual(resources.displayName(forBundleIdentifier: unrelated), "Original")
+      XCTAssertTrue(resources.icon(forBundleIdentifier: target) === targetIcon)
+      XCTAssertTrue(resources.icon(forBundleIdentifier: unrelated) === unrelatedIcon)
     }
-    locale.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
-    XCTAssertNotNil(resources?.icon(forBundleIdentifier: "com.example.app"))
-    XCTAssertEqual(loads, 4)
+
+    let application = ResourceNotificationApplication("\u{2003}\(target)\n")
+    for lifecycle in [ApplicationEvent.Lifecycle.launched, .terminated] {
+      displayName = lifecycle.rawValue
+      workspace.post(
+        name: lifecycle.notificationName, object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: application])
+      XCTAssertEqual(resources.displayName(forBundleIdentifier: target), displayName)
+      let refreshedIcon = try XCTUnwrap(resources.icon(forBundleIdentifier: target))
+      XCTAssertFalse(refreshedIcon === targetIcon, lifecycle.rawValue)
+      targetIcon = refreshedIcon
+      XCTAssertEqual(resources.displayName(forBundleIdentifier: unrelated), "Original")
+      XCTAssertTrue(resources.icon(forBundleIdentifier: unrelated) === unrelatedIcon)
+    }
+  }
+
+  func testUnidentifiedLifecycleAndLocaleInvalidationClearAllResourcesAndObserversRelease() throws {
+    let workspace = TestApplicationEventNotificationCenter()
+    let locale = TestApplicationEventNotificationCenter()
+    let identifiers = ["com.example.first", "com.example.second"]
+    var displayName = "Original"
+    var resources: ApplicationResources? = observedResources(
+      workspace: workspace, locale: locale, displayName: { displayName })
+    weak let released = resources
+    XCTAssertEqual(workspace.observerCount, 2)
+    XCTAssertEqual(locale.observerCount, 1)
+    for identifier in identifiers {
+      XCTAssertEqual(resources?.displayName(forBundleIdentifier: identifier), "Original")
+    }
+
+    func assertResourcesReload(_ name: String, after post: () -> Void) throws {
+      let previousIcons = try identifiers.map { identifier in
+        try XCTUnwrap(resources?.icon(forBundleIdentifier: identifier))
+      }
+      displayName = name
+      post()
+      for (identifier, previousIcon) in zip(identifiers, previousIcons) {
+        XCTAssertEqual(resources?.displayName(forBundleIdentifier: identifier), name)
+        let icon = try XCTUnwrap(resources?.icon(forBundleIdentifier: identifier))
+        XCTAssertFalse(icon === previousIcon, name)
+      }
+    }
+
+    let applicationKey = NSWorkspace.applicationUserInfoKey
+    let payloads: [(String, [AnyHashable: Any]?)] = [
+      ("Missing userInfo", nil),
+      ("Missing application", [:]),
+      ("Malformed application", [applicationKey: "Not a running application"]),
+      ("Missing bundle identifier", [applicationKey: ResourceNotificationApplication(nil)]),
+    ]
+    for (name, userInfo) in payloads {
+      try assertResourcesReload(name) {
+        workspace.post(
+          name: NSWorkspace.didTerminateApplicationNotification, object: nil, userInfo: userInfo)
+      }
+    }
+    try assertResourcesReload("Locale changed") {
+      locale.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+    }
     resources = nil
     XCTAssertNil(released)
-    workspace.post(name: NSWorkspace.didLaunchApplicationNotification, object: nil)
-    XCTAssertEqual(loads, 4)
+    XCTAssertEqual(workspace.observerCount, 0)
+    XCTAssertEqual(locale.observerCount, 0)
+  }
+
+  private func observedResources(
+    workspace: NotificationCenter, locale: NotificationCenter? = nil,
+    displayName: @escaping () -> String
+  ) -> ApplicationResources {
+    ApplicationResources(
+      dependencies: ApplicationResourcesDependencies(
+        runningDisplayNames: { _ in [] },
+        installedApplicationURL: { URL(fileURLWithPath: "/\($0).app") },
+        displayName: { _, _ in displayName() },
+        icon: { _ in NSImage() },
+        resourceProbe: { _, _ in .init(revision: "1") }), workspaceNotificationCenter: workspace,
+      localeNotificationCenter: locale)
   }
 
   func testNativeRevisionReadsChangedPlistBytesWithinOneSecond() throws {
@@ -434,4 +500,15 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertEqual(nameLoads, 1)
   }
 
+}
+
+private final class ResourceNotificationApplication: NSRunningApplication, @unchecked Sendable {
+  override var bundleIdentifier: String? { identifier }
+
+  private let identifier: String?
+
+  init(_ identifier: String?) {
+    self.identifier = identifier
+    super.init()
+  }
 }

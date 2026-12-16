@@ -4,6 +4,15 @@ import DesktopApplicationsMacOS
 import XCTest
 
 final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
+  func testDefaultSearchDirectoryOrder() {
+    XCTAssertEqual(
+      ApplicationManager.defaultSearchDirectories,
+      [
+        "/Applications", "/Applications/Utilities", "/System/Applications",
+        "/System/Applications/Utilities", "/System/Library/CoreServices", "~/Applications",
+      ])
+  }
+
   @MainActor
   func testQueriesAndOpeningAreUsableWithoutTestableImport() async throws {
     let manager = ApplicationManager()

@@ -17,6 +17,16 @@ use objc2_foundation::{NSError, NSFileManager, NSString, NSURL};
 
 use crate::{bundle_metadata, installed_application_url, installed_application_urls};
 
+/// Conventional macOS application search locations, in lookup order.
+pub const DEFAULT_APPLICATION_SEARCH_DIRECTORIES: &[&str] = &[
+    "/Applications",
+    "/Applications/Utilities",
+    "/System/Applications",
+    "/System/Applications/Utilities",
+    "/System/Library/CoreServices",
+    "~/Applications",
+];
+
 /// The native inputs for resolving an application opening request.
 pub enum ApplicationOpeningTarget<'a> {
     Bundle {

@@ -1,4 +1,5 @@
 import AppKit
+import CDesktopApplications
 import DesktopApplications
 
 /// Native display names and icons. Hosts own selection, ordering and fallback UI.
@@ -12,7 +13,7 @@ public final class ApplicationResources {
   }
   private var cache = ApplicationResourceCache<Resource>()
   private let dependencies: ApplicationResourcesDependencies
-  private var observations: [(NotificationCenter, NSObjectProtocol)] = []
+  private var observation: OpaquePointer?
 
   public convenience init(workspace: NSWorkspace = .shared) {
     self.init(
@@ -27,34 +28,24 @@ public final class ApplicationResources {
     localeNotificationCenter: NotificationCenter? = nil
   ) {
     self.dependencies = dependencies
-    if let center = workspaceNotificationCenter {
-      for name in [
-        NSWorkspace.didLaunchApplicationNotification,
-        NSWorkspace.didTerminateApplicationNotification,
-      ] {
-        let observer = center.addObserver(forName: name, object: nil, queue: .main) {
-          [weak self] note in
-          let identifier =
-            (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-            .bundleIdentifier
-          MainActor.assumeIsolated { self?.invalidate(bundleIdentifier: identifier) }
-        }
-        observations.append((center, observer))
+    guard NativeApplicationRuntime.isCompatible,
+      workspaceNotificationCenter != nil || localeNotificationCenter != nil
+    else { return }
+    let context = Unmanaged.passRetained(ResourceObservationContext(resources: self)).toOpaque()
+    observation = withExtendedLifetime((workspaceNotificationCenter, localeNotificationCenter)) {
+      let workspace = workspaceNotificationCenter.map {
+        UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque())
       }
-    }
-    if let center = localeNotificationCenter {
-      let observer = center.addObserver(
-        forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.invalidate() }
+      let locale = localeNotificationCenter.map {
+        UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque())
       }
-      observations.append((center, observer))
+      return desktop_applications_macos_observe_resource_changes(
+        workspace, locale, invalidateObservedResources, context,
+        NativeApplicationRuntime.releaseObserverContext)
     }
   }
 
-  isolated deinit {
-    for (center, observer) in observations { center.removeObserver(observer) }
-  }
+  isolated deinit { desktop_applications_macos_cancel_events(observation) }
 
   /// Reads the first nonblank name from matching running applications,
   /// then the current registered installation.
@@ -141,6 +132,24 @@ public final class ApplicationResources {
       return loadRegisteredResource()
     }
   }
+}
+
+@MainActor
+private final class ResourceObservationContext {
+  weak var resources: ApplicationResources?
+
+  init(resources: ApplicationResources) {
+    self.resources = resources
+  }
+}
+
+private func invalidateObservedResources(
+  _ context: UnsafeMutableRawPointer?, _ identifier: DesktopApplicationsResourceText
+) {
+  guard let context else { return }
+  let observer = Unmanaged<ResourceObservationContext>.fromOpaque(context).takeUnretainedValue()
+  let identifier = NativeApplicationRuntime.copyText(identifier)
+  MainActor.assumeIsolated { observer.resources?.invalidate(bundleIdentifier: identifier) }
 }
 
 @MainActor
