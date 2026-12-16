@@ -171,9 +171,9 @@ final class ApplicationResourcesTests: XCTestCase {
     dependencies.icon = { _ in icon }
     let loadInfo = dependencies.installedInfo
     var nameMetadataLoads = 0
-    dependencies.installedInfo = { url in
+    dependencies.installedInfo = { url, includeIcon in
       nameMetadataLoads += 1
-      return loadInfo(url)
+      return loadInfo(url, includeIcon)
     }
     let resources = ApplicationResources(dependencies: dependencies)
 
@@ -242,9 +242,9 @@ final class ApplicationResourcesTests: XCTestCase {
     dependencies.installedApplicationURL = { _ in application }
     dependencies.runningDisplayNames = { _ in [] }
     let readInfo = dependencies.installedInfo
-    dependencies.installedInfo = { url in
-      let info = readInfo(url)
-      if info["CFBundleIdentifier"] == identifier {
+    dependencies.installedInfo = { url, includeIcon in
+      let info = readInfo(url, includeIcon)
+      if info.bundleIdentifier == identifier {
         do {
           try writeApplicationFixtureInfo(
             ["CFBundleDisplayName": "Replacement"], bundleIdentifier: replacement, to: plist,
@@ -384,7 +384,7 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertNotNil(dependencies.resourceProbe(root, true))
     try writeInfo(icon: "/Other")
     let updated = try XCTUnwrap(dependencies.resourceProbe(root, true))
-    XCTAssertEqual(updated.info?["CFBundleIconFile"], "/Other")
+    XCTAssertEqual(updated.rawBundleIdentifier, identifier.value)
     dependencies.runningDisplayNames = { _ in [] }
     dependencies.installedApplicationURL = { _ in root }
     let loadDisplayName = dependencies.displayName

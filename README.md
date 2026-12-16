@@ -97,11 +97,11 @@ Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
 bytes. Other strings use UTF-8.
 
-`desktop_applications_bundle_launch_plan`, `desktop_applications_bundle_metadata`
-and `desktop_applications_bundle_probe` supply borrowed views to synchronous
-visitors. Copy any retained values inside the visitor. Bundle reads use the
-selected path and only run on macOS. The launch plan, display-name admission,
-and registration fallback are platform-independent.
+`desktop_applications_bundle_launch_plan`, `desktop_applications_bundle_metadata`,
+`desktop_applications_bundle_installed_name` and `desktop_applications_bundle_probe`
+supply borrowed views to synchronous visitors. Copy any retained values inside
+the visitor. Bundle reads use the selected path and only run on macOS. The launch
+plan, display-name admission, and registration fallback are platform-independent.
 
 `desktop_applications_normalize_identifier` returns the byte range of the
 normalized identifier within the caller's UTF-8 input.

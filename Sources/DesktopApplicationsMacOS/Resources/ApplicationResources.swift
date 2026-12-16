@@ -102,7 +102,7 @@ public final class ApplicationResources {
 
   private func resource(
     for identifier: ApplicationIdentifier, variant: String, includeIcon: Bool = false,
-    load: (URL, [String: String]) -> Resource?
+    load: (URL, ApplicationBundlePolicy.InstalledInfo) -> Resource?
   ) -> Resource? {
     guard let url = dependencies.installedApplicationURL(identifier.value) else {
       invalidate(bundleIdentifier: identifier.value)
@@ -111,10 +111,15 @@ public final class ApplicationResources {
     let probe = dependencies.resourceProbe(url, includeIcon)
     var detectedReplacement = false
     func loadRegisteredResource() -> Resource? {
-      let info = probe?.info ?? dependencies.installedInfo(url)
-      if let current = ApplicationBundleIdentifierInput.identifier(in: info),
-        current != identifier.value
-      {
+      let info: ApplicationBundlePolicy.InstalledInfo
+      if includeIcon, let probe {
+        info = .init(
+          bundleIdentifier: probe.rawBundleIdentifier.flatMap(
+            ApplicationBundleIdentifierInput.trimmedNonEmpty))
+      } else {
+        info = dependencies.installedInfo(url, includeIcon)
+      }
+      if let current = info.bundleIdentifier, current != identifier.value {
         detectedReplacement = true
         return nil
       }
@@ -144,10 +149,10 @@ public final class ApplicationResources {
 struct ApplicationResourcesDependencies {
   var runningDisplayNames: (String) -> [String?]
   var installedApplicationURL: (String) -> URL?
-  var displayName: (URL, [String: String]) -> String?
+  var displayName: (URL, ApplicationBundlePolicy.InstalledInfo) -> String?
   var icon: (URL) -> NSImage?
   var resourceProbe: (URL, Bool) -> ApplicationBundlePolicy.ResourceProbe?
-  var installedInfo: (URL) -> [String: String] = { _ in [:] }
+  var installedInfo: (URL, Bool) -> ApplicationBundlePolicy.InstalledInfo = { _, _ in .init() }
 
   static func live(workspace: NSWorkspace) -> Self {
     let manager = ApplicationManager(workspace: workspace)
@@ -156,18 +161,14 @@ struct ApplicationResourcesDependencies {
       installedApplicationURL: { manager.installedApplicationURL(matchingBundleIdentifier: $0) },
       displayName: { url, info in
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
-        guard let bundle = Bundle(url: url) else {
-          return url.deletingPathExtension().lastPathComponent
-        }
-        return ApplicationBundleDisplayName.freshDisplayName(
-          for: bundle, applicationURL: url, info: info)
+        return info.displayName ?? url.deletingPathExtension().lastPathComponent
       },
       icon: { url in
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
         return workspace.icon(forFile: url.path)
       },
-      resourceProbe: ApplicationBundleMetadata.resourceProbe(at:includeIcon:),
-      installedInfo: ApplicationBundleMetadata.installedInfo(at:)
+      resourceProbe: ApplicationBundlePolicy.resourceProbe(at:includeIcon:),
+      installedInfo: ApplicationBundleDisplayName.installedInfo(at:includeIcon:)
     )
   }
 

@@ -1,3 +1,4 @@
+import DesktopApplications
 import Foundation
 import XCTest
 
@@ -21,19 +22,24 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       XCTAssertEqual(
         ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url), expected)
       XCTAssertEqual(
-        ApplicationBundleDisplayName.freshDisplayName(
-          for: bundle, applicationURL: url, info: ApplicationBundleMetadata.installedInfo(at: url)),
+        ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName
+          ?? url.deletingPathExtension().lastPathComponent,
         expected)
     }
   }
   func testMetadataReaderIgnoresOversizedPropertyLists() throws {
-    let url = try temporaryFixtureDirectory().appendingPathComponent("Info.plist")
+    let url = try temporaryFixtureDirectory(pathExtension: "app")
+    let contents = url.appendingPathComponent("Contents")
+    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
     let info: [String: Any] = [
-      "CFBundleDisplayName": "Oversized", "padding": Data(count: 4 * 1024 * 1024),
+      "CFBundleDisplayName": "Oversized", "CFBundleIdentifier": "com.example.large",
+      "padding": Data(count: 4 * 1024 * 1024),
     ]
     try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
-      .write(to: url)
-    XCTAssertTrue(ApplicationBundleMetadata.dictionary(url).isEmpty)
+      .write(to: contents.appendingPathComponent("Info.plist"))
+    let result = ApplicationBundlePolicy.installedInfo(at: url, localizedInfoURL: nil)
+    XCTAssertNil(result.bundleIdentifier)
+    XCTAssertNil(result.displayName)
   }
 
   func testFreshDisplayNameReadsOpenStepLocalizedStrings() throws {
@@ -44,8 +50,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
     try Data(#""CFBundleDisplayName" = "Updated Name";"#.utf8).write(to: strings)
 
     XCTAssertEqual(
-      ApplicationBundleDisplayName.freshDisplayName(
-        for: bundle, applicationURL: url, info: ApplicationBundleMetadata.installedInfo(at: url)),
+      ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
       "Updated Name")
   }
 
@@ -65,8 +70,7 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url),
       "Selected Localized Copy")
     XCTAssertEqual(
-      ApplicationBundleDisplayName.freshDisplayName(
-        for: bundle, applicationURL: url, info: ApplicationBundleMetadata.installedInfo(at: url)),
+      ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
       "Selected Localized Copy")
   }
 
@@ -80,9 +84,33 @@ final class ApplicationBundleDisplayNameTests: XCTestCase {
       ApplicationBundleDisplayName.displayName(for: bundle, applicationURL: url),
       "Unlocalized Copy")
     XCTAssertEqual(
-      ApplicationBundleDisplayName.freshDisplayName(
-        for: bundle, applicationURL: url, info: ApplicationBundleMetadata.installedInfo(at: url)),
+      ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false).displayName,
       "Unlocalized Copy")
+  }
+
+  func testInstalledNameUsesEachKeyInOrderAndIdentifierOnlyFromBasePlist() throws {
+    let url = try temporaryFixtureDirectory(pathExtension: "app")
+    let identifier = "com.example.localized"
+    let bundle = try makeLocalizedBundle(
+      at: url, identifier: identifier, localizedDisplayName: "Original")
+    let strings = try XCTUnwrap(bundle.url(forResource: "InfoPlist", withExtension: "strings"))
+    let localized: [String: Any] = [
+      "CFBundleDisplayName": 1, "CFBundleName": "  Localized Bundle Name  ",
+      "CFBundleIdentifier": "com.example.other",
+    ]
+    try PropertyListSerialization.data(fromPropertyList: localized, format: .xml, options: 0)
+      .write(to: strings)
+
+    let first = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
+    XCTAssertEqual(first.bundleIdentifier, identifier)
+    XCTAssertEqual(first.displayName, "Unlocalized Copy")
+
+    try writeApplicationFixtureInfo(
+      ["CFBundleDevelopmentRegion": "en", "CFBundleName": "Secondary Name"],
+      bundleIdentifier: " \(identifier)\n", to: url.appendingPathComponent("Contents/Info.plist"))
+    let updated = ApplicationBundleDisplayName.installedInfo(at: url, includeIcon: false)
+    XCTAssertEqual(updated.bundleIdentifier, identifier)
+    XCTAssertEqual(updated.displayName, "  Localized Bundle Name  ")
   }
 
   private func makeLocalizedBundle(

@@ -149,6 +149,16 @@ fn visit_resources(
 }
 
 #[cfg(target_os = "macos")]
+unsafe fn path_bytes<'a>(path: ResourceText) -> Option<&'a [u8]> {
+    if path.data.is_null() || path.length == 0 || path.length > MAX_REQUEST_BYTES {
+        return None;
+    }
+    // SAFETY: The caller supplies readable bytes for the borrowed lifetime.
+    let bytes = unsafe { std::slice::from_raw_parts(path.data, path.length) };
+    (!bytes.contains(&0)).then_some(bytes)
+}
+
+#[cfg(target_os = "macos")]
 unsafe fn with_path(
     path: ResourceText,
     flag: u8,
@@ -156,12 +166,11 @@ unsafe fn with_path(
     read: impl FnOnce(&[u8], bool, ResourceVisitor),
 ) {
     let Some(visit) = visit else { return };
-    if path.data.is_null() || path.length == 0 || path.length > MAX_REQUEST_BYTES || flag > 1 {
+    if flag > 1 {
         return;
     }
-    // SAFETY: The entry points require that the caller supply readable bytes.
-    let path = unsafe { std::slice::from_raw_parts(path.data, path.length) };
-    if !path.contains(&0) {
+    // SAFETY: The entry points require readable bytes until return.
+    if let Some(path) = unsafe { path_bytes(path) } {
         read(path, flag == 1, visit);
     }
 }
@@ -189,6 +198,59 @@ pub unsafe extern "C" fn desktop_applications_bundle_metadata(
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (path, installed, context, visit);
+}
+
+/// Visits the normalized bundle identifier and selected display name on macOS.
+/// Both use the same fresh base plist read. The optional localized path names
+/// the InfoPlist.strings selected by the caller. Missing values have null data
+/// pointers. Invalid inputs or other platforms supply no result.
+/// # Safety
+/// Both paths address readable filesystem bytes and may total up to 8 MiB.
+/// Use null data and zero length for an absent localized path. Visit may be
+/// null. The visitor must copy borrowed UTF-8 strings before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_installed_name(
+    path: ResourceText,
+    localized_path: ResourceText,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, ResourceText, ResourceText)>,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(visit) = visit else { return };
+        if path.length.saturating_add(localized_path.length) > MAX_REQUEST_BYTES {
+            return;
+        }
+        // SAFETY: Both inputs remain readable throughout this function.
+        let Some(path) = (unsafe { path_bytes(path) }) else {
+            return;
+        };
+        let localization = if localized_path.data.is_null() && localized_path.length == 0 {
+            None
+        } else {
+            // SAFETY: Both inputs remain readable throughout this function.
+            let Some(path) = (unsafe { path_bytes(localized_path) }) else {
+                return;
+            };
+            Some(path)
+        };
+        if let Ok(name) =
+            catch_unwind(|| crate::bundle_metadata::installed_name(path, localization))
+        {
+            let identifier = name.identifier.as_deref().and_then(|value| {
+                desktop_applications::IdentifierKind::Bundle
+                    .normalized_value(value)
+                    .ok()
+            });
+            visit(
+                context,
+                text(identifier),
+                text(name.display_name.as_deref()),
+            );
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (path, localized_path, context, visit);
 }
 
 /// Visits an installed bundle revision and, when include_icon is one, metadata.

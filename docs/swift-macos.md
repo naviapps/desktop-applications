@@ -124,6 +124,8 @@ The AppKit adapter resolves the registered URL on every lookup. Rust samples
 bundle, plist and localized-name file metadata. Installed resource lookup uses
 `Contents/Info-macos.plist` when present and `Contents/Info.plist` otherwise.
 Icon lookups use one plist read for the declared icon path and identifier check.
+Installed name lookups select the name and validate the identifier from the same
+base plist read, with localized names from the strings file selected by Foundation.
 The adapter observes launch, termination and locale changes. Installed names
 read fresh plist bytes on a cache miss because Foundation caches bundle
 dictionaries. Call `invalidate(bundleIdentifier:)` after

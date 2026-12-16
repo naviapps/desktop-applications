@@ -1,5 +1,7 @@
 //! Bounded macOS bundle metadata reads that bypass the NSBundle cache.
 
+use crate::MAX_REQUEST_BYTES;
+use desktop_applications::select_display_name;
 use objc2::{rc::autoreleasepool, runtime::Bool};
 use objc2_foundation::{
     NSBundle, NSData, NSDictionary, NSFileManager, NSPropertyListMutabilityOptions,
@@ -40,6 +42,43 @@ pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
     } else {
         metadata(path)
     }
+}
+
+pub(super) struct InstalledName {
+    pub(super) identifier: Option<String>,
+    pub(super) display_name: Option<String>,
+}
+
+pub(super) fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
+    fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
+        ["CFBundleDisplayName", "CFBundleName"].map(|key| bounded_string(plist, key))
+    }
+
+    let bundle = Path::new(OsStr::from_bytes(path));
+    let (identifier, [display_name, name]) = read(&info_plist(bundle), |plist| {
+        (
+            bounded_string(plist, "CFBundleIdentifier"),
+            name_values(plist),
+        )
+    })
+    .unwrap_or_default();
+    let [localized_display_name, localized_name] = localization
+        .and_then(|path| read(Path::new(OsStr::from_bytes(path)), name_values))
+        .unwrap_or_default();
+    InstalledName {
+        identifier,
+        display_name: select_display_name([
+            localized_display_name,
+            display_name,
+            localized_name,
+            name,
+        ]),
+    }
+}
+
+fn bounded_string(plist: &NSDictionary, key: &str) -> Option<String> {
+    let value = string(plist, key)?.to_string();
+    (value.len() <= MAX_REQUEST_BYTES).then_some(value)
 }
 
 pub(super) fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {

@@ -4,47 +4,21 @@ import Foundation
 /// Reads the explicitly supplied bundle, without resolving another installed or running copy.
 public enum ApplicationBundleDisplayName {
   public static func displayName(for bundle: Bundle, applicationURL: URL) -> String {
-    resolve(
-      applicationURL: applicationURL,
-      localized: { bundle.object(forInfoDictionaryKey: $0) as? String },
-      unlocalized: { bundle.infoDictionary?[$0] as? String })
-  }
-
-  static func freshDisplayName(
-    for bundle: Bundle, applicationURL: URL, info: [String: String]
-  ) -> String {
-    let localized = ApplicationBundleMetadata.dictionary(
-      bundle.url(forResource: "InfoPlist", withExtension: "strings"))
-    return resolve(
-      applicationURL: applicationURL, localized: { localized[$0] },
-      unlocalized: { info[$0] })
-  }
-
-  private static func resolve(
-    applicationURL: URL, localized: (String) -> String?, unlocalized: (String) -> String?
-  ) -> String {
     let candidates = ["CFBundleDisplayName", "CFBundleName"].flatMap { key in
-      [localized(key), unlocalized(key)]
+      [bundle.object(forInfoDictionaryKey: key) as? String, bundle.infoDictionary?[key] as? String]
     }
     return ApplicationBundlePolicy.displayName(from: candidates)
       ?? applicationURL.deletingPathExtension().lastPathComponent
   }
-}
 
-enum ApplicationBundleMetadata {
-  // Foundation caches Bundle metadata. Read the current installation directly.
-  static func installedInfo(at applicationURL: URL) -> [String: String] {
-    ApplicationBundlePolicy.metadata(at: applicationURL, installed: true)
-  }
-
-  static func dictionary(_ url: URL?) -> [String: String] {
-    guard let url else { return [:] }
-    return ApplicationBundlePolicy.metadata(at: url, installed: false)
-  }
-
-  static func resourceProbe(at url: URL, includeIcon: Bool) -> ApplicationBundlePolicy
-    .ResourceProbe?
-  {
-    ApplicationBundlePolicy.resourceProbe(at: url, includeIcon: includeIcon)
+  static func installedInfo(
+    at applicationURL: URL, includeIcon: Bool
+  ) -> ApplicationBundlePolicy.InstalledInfo {
+    // Foundation chooses the localized resource. Rust reads the current metadata bytes.
+    let bundle = !includeIcon && applicationURL.isFileURL ? Bundle(url: applicationURL) : nil
+    let info = ApplicationBundlePolicy.installedInfo(
+      at: applicationURL,
+      localizedInfoURL: bundle?.url(forResource: "InfoPlist", withExtension: "strings"))
+    return bundle == nil ? .init(bundleIdentifier: info.bundleIdentifier) : info
   }
 }

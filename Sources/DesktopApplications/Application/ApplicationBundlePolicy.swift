@@ -74,18 +74,35 @@ package enum ApplicationBundlePolicy {
     return nil
   }
 
-  package static func metadata(at url: URL, installed: Bool) -> [String: String] {
+  package struct InstalledInfo: Sendable {
+    package let bundleIdentifier: String?
+    package let displayName: String?
+
+    package init(bundleIdentifier: String? = nil, displayName: String? = nil) {
+      self.bundleIdentifier = bundleIdentifier
+      self.displayName = displayName
+    }
+  }
+
+  package static func installedInfo(at url: URL, localizedInfoURL: URL?) -> InstalledInfo {
     withBundlePath(url) { path in
-      var metadata = [String: String]()
-      withUnsafeMutablePointer(to: &metadata) { output in
-        desktop_applications_bundle_metadata(path, installed ? 1 : 0, output) { context, view in
-          if let info = ApplicationBundlePolicy.copyMetadata(view) {
-            context?.assumingMemoryBound(to: [String: String].self).pointee = info
+      func read(_ localization: DesktopApplicationsResourceText) -> InstalledInfo {
+        var info = InstalledInfo()
+        withUnsafeMutablePointer(to: &info) { output in
+          desktop_applications_bundle_installed_name(path, localization, output) {
+            context, identifier, name in
+            context?.assumingMemoryBound(to: InstalledInfo.self).pointee = InstalledInfo(
+              bundleIdentifier: ApplicationBundlePolicy.copyText(identifier),
+              displayName: ApplicationBundlePolicy.copyText(name))
           }
         }
+        return info
       }
-      return metadata
-    } ?? [:]
+      if let localizedInfoURL, let info = withBundlePath(localizedInfoURL, read) {
+        return info
+      }
+      return read(DesktopApplicationsResourceText(data: nil, length: 0))
+    } ?? InstalledInfo()
   }
 
   package static func canOpenBundle(_ url: URL, expectedIdentifier: String?) -> Bool {
@@ -102,11 +119,11 @@ package enum ApplicationBundlePolicy {
 
   package struct ResourceProbe: Sendable {
     package let revision: String
-    package let info: [String: String]?
+    package let rawBundleIdentifier: String?
 
-    package init(revision: String, info: [String: String]? = nil) {
+    package init(revision: String, rawBundleIdentifier: String? = nil) {
       self.revision = revision
-      self.info = info
+      self.rawBundleIdentifier = rawBundleIdentifier
     }
   }
 
@@ -117,7 +134,8 @@ package enum ApplicationBundlePolicy {
         desktop_applications_bundle_probe(path, includeIcon ? 1 : 0, output) { context, view in
           if let revision = ApplicationBundlePolicy.copyText(view.revision) {
             context?.assumingMemoryBound(to: ResourceProbe?.self).pointee = ResourceProbe(
-              revision: revision, info: ApplicationBundlePolicy.copyMetadata(view))
+              revision: revision,
+              rawBundleIdentifier: ApplicationBundlePolicy.copyBundleIdentifier(view))
           }
         }
       }
@@ -137,17 +155,13 @@ package enum ApplicationBundlePolicy {
     }
   }
 
-  private static func copyMetadata(_ view: DesktopApplicationsBundleResourceView)
-    -> [String: String]?
+  private static func copyBundleIdentifier(_ view: DesktopApplicationsBundleResourceView)
+    -> String?
   {
     guard let metadata = view.metadata else { return nil }
-    var result = [String: String]()
-    for entry in UnsafeBufferPointer(start: metadata, count: view.metadata_length) {
-      if let key = copyText(entry.key), let value = copyText(entry.value) {
-        result[key] = value
-      }
-    }
-    return result
+    return UnsafeBufferPointer(start: metadata, count: view.metadata_length)
+      .first { copyText($0.key) == "CFBundleIdentifier" }
+      .flatMap { copyText($0.value) }
   }
 
   private static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
