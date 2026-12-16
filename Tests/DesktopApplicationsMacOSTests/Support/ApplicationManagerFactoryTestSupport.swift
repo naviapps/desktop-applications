@@ -6,22 +6,10 @@ import XCTest
 
 @MainActor
 func applicationRuntimeReturningCurrentApplication(
-  _ application: FakeRuntimeRunningApplication?,
-  unexpectedProcessLookupMessage: String? = nil,
-  file: StaticString = #filePath,
-  line: UInt = #line
+  _ application: FakeRuntimeRunningApplication?
 ) -> ApplicationManager {
   ApplicationManager(
-    dependencies: ApplicationManagerDependencies(
-      currentApplication: { application },
-      runningApplication: { _ in
-        if let unexpectedProcessLookupMessage {
-          XCTFail(unexpectedProcessLookupMessage, file: file, line: line)
-        }
-        return nil
-      }
-    )
-  )
+    dependencies: ApplicationManagerDependencies(currentApplication: { application }))
 }
 
 @MainActor

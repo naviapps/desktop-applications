@@ -3,7 +3,7 @@ import DesktopApplications
 import Foundation
 
 struct ApplicationManagerDependencies {
-  private(set) var usesNativeRuntime = false
+  private(set) var usesNativeQueries = false
   private(set) var currentApplication:
     @MainActor @Sendable () -> (any ApplicationManagerRunningApplication)? = { nil }
   private(set) var runningApplication:
@@ -35,7 +35,7 @@ struct ApplicationManagerDependencies {
 
   static func live() -> Self {
     Self(
-      usesNativeRuntime: true,
+      usesNativeQueries: true,
       installedApplicationURL: { workspace, bundleIdentifier in
         NativeApplicationRuntime.installedApplicationURL(
           in: workspace, bundleIdentifier: bundleIdentifier)

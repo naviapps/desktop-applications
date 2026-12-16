@@ -356,8 +356,4 @@ private struct BundleIdentifierOnlyApplication: ApplicationManagerRunningApplica
     return 0
   }
 
-  func activate(options _: NSApplication.ActivationOptions) -> Bool { false }
-  func requestGracefulTermination() -> Bool { false }
-  func requestForcedTermination() -> Bool { false }
-  func requestHide() -> Bool { false }
 }

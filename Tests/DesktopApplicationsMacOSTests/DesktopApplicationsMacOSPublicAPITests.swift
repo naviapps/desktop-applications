@@ -5,7 +5,7 @@ import XCTest
 
 final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
   @MainActor
-  func testQueriesAndInvalidRequestsAreUsableWithoutTestableImport() async throws {
+  func testQueriesAndOpeningAreUsableWithoutTestableImport() async throws {
     let manager = ApplicationManager()
     XCTAssertNil(manager.runningApplication(processIdentifier: -1))
     XCTAssertTrue(manager.runningApplications(bundleIdentifier: " ").isEmpty)
@@ -13,15 +13,27 @@ final class DesktopApplicationsMacOSPublicAPITests: XCTestCase {
     let opening = try await manager.openRegisteredApplication(
       bundleIdentifier: " ", configuration: .init())
     XCTAssertEqual(opening, .failed(.invalidBundleIdentifier))
-    let invalid = ApplicationSnapshot(processIdentifier: -1)
-    XCTAssertEqual(
-      manager.activateApplication(invalid), .failed(.invalidProcessIdentifier))
-    XCTAssertEqual(
-      manager.terminateApplication(invalid), .failed(.invalidProcessIdentifier))
     let current = manager.currentApplication()
     if let current {
       XCTAssertEqual(current.processIdentifier, ProcessInfo.processInfo.processIdentifier)
     }
+  }
+
+  @MainActor
+  func testSnapshotControlBridgesValidationFailures() {
+    let manager = ApplicationManager()
+    let invalidPID = ApplicationSnapshot(processIdentifier: -1)
+    let terminated = ApplicationSnapshot(processIdentifier: .max, isTerminated: true)
+    let blankIdentifier = ApplicationSnapshot(processIdentifier: .max, bundleIdentifier: " \t")
+
+    XCTAssertEqual(
+      manager.activateApplication(invalidPID, options: .activateAllWindows),
+      .failed(.invalidProcessIdentifier))
+    XCTAssertEqual(manager.hideApplication(terminated), .failed(.applicationTerminated))
+    XCTAssertEqual(manager.terminateApplication(invalidPID), .failed(.invalidProcessIdentifier))
+    XCTAssertEqual(
+      manager.terminateApplication(blankIdentifier, mode: .forced),
+      .failed(.invalidBundleIdentifier))
   }
 
   @MainActor

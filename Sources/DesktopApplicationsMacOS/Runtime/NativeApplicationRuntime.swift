@@ -39,7 +39,7 @@ enum NativeApplicationRuntime {
 
   @MainActor
   static func control(
-    _ target: ApplicationSnapshot, operation: Control, options: NSApplication.ActivationOptions
+    _ target: ApplicationSnapshot, operation: Control, options: NSApplication.ActivationOptions = []
   ) -> ApplicationRequestResult<ApplicationOperationError> {
     guard isCompatible else { return .failed(.processIdentityUnavailable) }
     return target.withNativeTarget {

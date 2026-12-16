@@ -6,12 +6,7 @@ extension ApplicationManager {
   public func activateCurrentApplication(
     options: NSApplication.ActivationOptions = []
   ) -> ApplicationRequestResult<ApplicationOperationError> {
-    if dependencies.usesNativeRuntime {
-      return NativeApplicationRuntime.activateCurrentApplication(options: options)
-    }
-    return Self.applicationRequestResult(currentApplicationLookupResult()) {
-      $0.activate(options: options)
-    }
+    NativeApplicationRuntime.activateCurrentApplication(options: options)
   }
 
   /// Activates a running application represented by a process snapshot.
@@ -19,16 +14,14 @@ extension ApplicationManager {
     _ snapshot: ApplicationSnapshot,
     options: NSApplication.ActivationOptions = []
   ) -> ApplicationRequestResult<ApplicationOperationError> {
-    requestControl(snapshot, operation: .activate, options: options) {
-      $0.activate(options: options)
-    }
+    NativeApplicationRuntime.control(snapshot, operation: .activate, options: options)
   }
 
   /// Requests hiding only after revalidating the recorded application process.
   public func hideApplication(_ snapshot: ApplicationSnapshot)
     -> ApplicationRequestResult<ApplicationOperationError>
   {
-    requestControl(snapshot, operation: .hide) { $0.requestHide() }
+    NativeApplicationRuntime.control(snapshot, operation: .hide)
   }
 
   /// Requests termination of a running application represented by a process snapshot.
@@ -38,20 +31,9 @@ extension ApplicationManager {
   ) -> ApplicationRequestResult<ApplicationOperationError> {
     switch mode {
     case .graceful:
-      requestControl(snapshot, operation: .terminate) { $0.requestGracefulTermination() }
+      NativeApplicationRuntime.control(snapshot, operation: .terminate)
     case .forced:
-      requestControl(snapshot, operation: .forceTerminate) { $0.requestForcedTermination() }
+      NativeApplicationRuntime.control(snapshot, operation: .forceTerminate)
     }
-  }
-
-  private func requestControl(
-    _ snapshot: ApplicationSnapshot, operation: NativeApplicationRuntime.Control,
-    options: NSApplication.ActivationOptions = [],
-    request: (any ApplicationManagerRunningApplication) -> Bool
-  ) -> ApplicationRequestResult<ApplicationOperationError> {
-    if dependencies.usesNativeRuntime {
-      return NativeApplicationRuntime.control(snapshot, operation: operation, options: options)
-    }
-    return Self.applicationRequestResult(runningApplication(matching: snapshot), request: request)
   }
 }

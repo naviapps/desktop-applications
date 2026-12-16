@@ -65,7 +65,7 @@ impl RunningApplication for FakeApplication<'_> {
 }
 
 #[test]
-fn current_activation_checks_liveness_and_forwards_all_bits() {
+fn current_activation_checks_liveness_and_forwards_the_request() {
     let sent = Cell::new(None);
     assert_eq!(
         activate_current(None::<FakeApplication<'_>>, 0),
@@ -95,20 +95,32 @@ fn current_activation_checks_liveness_and_forwards_all_bits() {
         ..FakeApplication::new(&sent)
     };
     assert_eq!(activate_current(Some(application), usize::MAX), Ok(()));
-    assert_eq!(sent.get(), Some(ApplicationControl::Activate(usize::MAX)));
+    assert_eq!(sent.take(), Some(ApplicationControl::Activate(usize::MAX)));
+
+    let application = FakeApplication {
+        accepted: false,
+        ..FakeApplication::new(&sent)
+    };
+    assert_eq!(
+        activate_current(Some(application), 0),
+        Err(Error::RequestRejected)
+    );
+    assert_eq!(sent.get(), Some(ApplicationControl::Activate(0)));
 }
 
 #[test]
 fn invalid_pid_terminated_record_and_invalid_bundle_short_circuit_lookup_in_order() {
     let mut expected = TARGET;
-    expected.identity.process_id = u32::MAX;
     expected.terminated = true;
     expected.identifier = Some((IdentifierKind::Bundle, " \t\n"));
     let lookup = |_| -> Option<FakeApplication<'_>> { panic!("invalid record reached lookup") };
-    assert_eq!(
-        control_running(expected, ApplicationControl::Hide, lookup),
-        Err(Error::InvalidProcessIdentifier)
-    );
+    for pid in [0, u32::MAX] {
+        expected.identity.process_id = pid;
+        assert_eq!(
+            control_running(expected, ApplicationControl::Hide, lookup),
+            Err(Error::InvalidProcessIdentifier)
+        );
+    }
     expected.identity.process_id = PID as u32;
     assert_eq!(
         control_running(expected, ApplicationControl::Hide, lookup),
@@ -138,15 +150,17 @@ fn lookup_errors_take_precedence_over_identity_metadata() {
         >),
         Err(Error::ApplicationNotFound)
     );
-    let application = FakeApplication {
-        pid: -1,
-        ..FakeApplication::new(&sent)
-    };
-    application.terminated.set(true);
-    assert_eq!(
-        control_running(expected, ApplicationControl::Hide, |_| Some(application)),
-        Err(Error::ApplicationNotFound)
-    );
+    for pid in [-1, PID + 1] {
+        let application = FakeApplication {
+            pid,
+            ..FakeApplication::new(&sent)
+        };
+        application.terminated.set(true);
+        assert_eq!(
+            control_running(expected, ApplicationControl::Hide, |_| Some(application)),
+            Err(Error::ApplicationNotFound)
+        );
+    }
     let application = FakeApplication::new(&sent);
     application.terminated.set(true);
     assert_eq!(
@@ -217,42 +231,88 @@ fn failed_identity_revalidation_prevents_requests() {
 }
 
 #[test]
+fn recorded_identity_needs_a_creation_token_and_matching_identifier_bytes() {
+    let sent = Cell::new(None);
+    let expected = ApplicationTarget {
+        identity: ProcessIdentity {
+            start_time: 0,
+            ..TARGET.identity
+        },
+        identifier: None,
+        ..TARGET
+    };
+    assert_eq!(
+        control_running(expected, ApplicationControl::Activate(0), |_| Some(
+            FakeApplication::new(&sent)
+        )),
+        Err(Error::ProcessIdentityUnavailable)
+    );
+
+    let expected = ApplicationTarget {
+        identifier: Some((IdentifierKind::Bundle, "dev.example.\u{212A}")),
+        ..TARGET
+    };
+    let application = FakeApplication {
+        bundle: Some("dev.example.K"),
+        ..FakeApplication::new(&sent)
+    };
+    assert_eq!(
+        control_running(expected, ApplicationControl::ForceTerminate, |_| Some(
+            application
+        )),
+        Err(Error::ApplicationBundleIdentifierMismatch)
+    );
+    assert_eq!(sent.get(), None);
+}
+
+#[test]
 fn requests_use_the_revalidated_application_and_report_rejection() {
     let requests = [
-        ApplicationControl::Activate(0b101),
+        ApplicationControl::Activate(0),
+        ApplicationControl::Activate(usize::MAX),
         ApplicationControl::Hide,
         ApplicationControl::Terminate,
         ApplicationControl::ForceTerminate,
     ];
+    let expected = ApplicationTarget {
+        identifier: Some((IdentifierKind::Bundle, " dev.example.fixture\n")),
+        ..TARGET
+    };
     for request in requests {
-        let sent = Cell::new(None);
-        let application = FakeApplication {
-            bundle: Some(" dev.example.fixture\n"),
-            ..FakeApplication::new(&sent)
-        };
-        assert_eq!(
-            control_running(TARGET, request, |pid| {
-                assert_eq!(pid, PID);
-                Some(application)
-            }),
-            Ok(())
-        );
-        assert_eq!(sent.get(), Some(request));
+        for (accepted, outcome) in [(true, Ok(())), (false, Err(Error::RequestRejected))] {
+            let sent = Cell::new(None);
+            let application = FakeApplication {
+                bundle: Some("\tdev.example.fixture "),
+                accepted,
+                ..FakeApplication::new(&sent)
+            };
+            assert_eq!(
+                control_running(expected, request, |pid| {
+                    assert_eq!(pid, PID);
+                    Some(application)
+                }),
+                outcome
+            );
+            assert_eq!(sent.get(), Some(request));
+        }
     }
+}
 
+#[test]
+fn missing_recorded_identifier_allows_a_matching_process_identity() {
     let sent = Cell::new(None);
     let expected = ApplicationTarget {
         identifier: None,
         ..TARGET
     };
+    let request = ApplicationControl::Hide;
     let application = FakeApplication {
-        bundle: None,
-        accepted: false,
+        bundle: Some("dev.example.other"),
         ..FakeApplication::new(&sent)
     };
     assert_eq!(
-        control_running(expected, ApplicationControl::Hide, |_| Some(application)),
-        Err(Error::RequestRejected)
+        control_running(expected, request, |_| Some(application)),
+        Ok(())
     );
-    assert_eq!(sent.get(), Some(ApplicationControl::Hide));
+    assert_eq!(sent.get(), Some(request));
 }

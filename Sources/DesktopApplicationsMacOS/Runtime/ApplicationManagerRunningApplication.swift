@@ -1,6 +1,6 @@
-import AppKit
+import Darwin
 
-/// Provides running application metadata and effects for an injected runtime.
+/// Provides running application metadata for an injected query.
 @MainActor
 protocol ApplicationManagerRunningApplication {
   var processIdentifier: pid_t { get }
@@ -8,9 +8,4 @@ protocol ApplicationManagerRunningApplication {
   var displayName: String? { get }
   var isTerminated: Bool { get }
   var startTime: UInt64 { get }
-
-  func activate(options: NSApplication.ActivationOptions) -> Bool
-  func requestGracefulTermination() -> Bool
-  func requestForcedTermination() -> Bool
-  func requestHide() -> Bool
 }
