@@ -177,7 +177,7 @@ final class ApplicationResourcesTests: XCTestCase {
     }
     let resources = ApplicationResources(dependencies: dependencies)
 
-    try install(original, name: "Original App", time: 1_000)
+    try install("\u{2003}\(original)\u{3000}", name: "Original App", time: 1_000)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: original), "Original App")
     XCTAssertTrue(resources.icon(forBundleIdentifier: original) === originalIcon)
     XCTAssertEqual(nameMetadataLoads, 1)
@@ -229,6 +229,31 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertEqual(resources.displayName(forBundleIdentifier: original), "Selected")
     XCTAssertNotNil(resources.icon(forBundleIdentifier: original))
     XCTAssertEqual(iconLoads, 1)
+  }
+
+  func testInstalledIconAllowsAnUnreadableOrInvalidIdentifier() throws {
+    let application = try temporaryFixtureDirectory(pathExtension: "app")
+    let plist = application.appendingPathComponent("Contents/Info.plist")
+    let identifier = "com.example.app"
+    try writeApplicationFixtureInfo([:], bundleIdentifier: " \n ", to: plist)
+    var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
+    dependencies.installedApplicationURL = { _ in application }
+    let icon = NSImage()
+    var iconLoads = 0
+    dependencies.icon = { _ in
+      iconLoads += 1
+      return icon
+    }
+    dependencies.installedInfo = { _, _ in
+      XCTFail("An available revision should use only the probe's metadata for the icon.")
+      return .init()
+    }
+    let resources = ApplicationResources(dependencies: dependencies)
+
+    XCTAssertTrue(resources.icon(forBundleIdentifier: identifier) === icon)
+    try Data("Unreadable plist".utf8).write(to: plist, options: .atomic)
+    XCTAssertTrue(resources.icon(forBundleIdentifier: identifier) === icon)
+    XCTAssertEqual(iconLoads, 2)
   }
 
   func testInstalledDisplayNameUsesTheMetadataThatValidatedTheIdentifier() throws {
@@ -384,7 +409,7 @@ final class ApplicationResourcesTests: XCTestCase {
     XCTAssertNotNil(dependencies.resourceProbe(root, true))
     try writeInfo(icon: "/Other")
     let updated = try XCTUnwrap(dependencies.resourceProbe(root, true))
-    XCTAssertEqual(updated.rawBundleIdentifier, identifier.value)
+    XCTAssertEqual(updated.bundleIdentifier, identifier.value)
     dependencies.runningDisplayNames = { _ in [] }
     dependencies.installedApplicationURL = { _ in root }
     let loadDisplayName = dependencies.displayName

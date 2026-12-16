@@ -119,11 +119,11 @@ package enum ApplicationBundlePolicy {
 
   package struct ResourceProbe: Sendable {
     package let revision: String
-    package let rawBundleIdentifier: String?
+    package let bundleIdentifier: String?
 
-    package init(revision: String, rawBundleIdentifier: String? = nil) {
+    package init(revision: String, bundleIdentifier: String? = nil) {
       self.revision = revision
-      self.rawBundleIdentifier = rawBundleIdentifier
+      self.bundleIdentifier = bundleIdentifier
     }
   }
 
@@ -131,11 +131,12 @@ package enum ApplicationBundlePolicy {
     withBundlePath(url) { path -> ResourceProbe? in
       var probe: ResourceProbe?
       withUnsafeMutablePointer(to: &probe) { output in
-        desktop_applications_bundle_probe(path, includeIcon ? 1 : 0, output) { context, view in
-          if let revision = ApplicationBundlePolicy.copyText(view.revision) {
+        desktop_applications_bundle_resource_probe(path, includeIcon ? 1 : 0, output) {
+          context, revision, identifier in
+          if let revision = ApplicationBundlePolicy.copyText(revision) {
             context?.assumingMemoryBound(to: ResourceProbe?.self).pointee = ResourceProbe(
               revision: revision,
-              rawBundleIdentifier: ApplicationBundlePolicy.copyBundleIdentifier(view))
+              bundleIdentifier: ApplicationBundlePolicy.copyText(identifier))
           }
         }
       }
@@ -153,15 +154,6 @@ package enum ApplicationBundlePolicy {
         DesktopApplicationsResourceText(
           data: UnsafeRawPointer(path).assumingMemoryBound(to: UInt8.self), length: strlen(path)))
     }
-  }
-
-  private static func copyBundleIdentifier(_ view: DesktopApplicationsBundleResourceView)
-    -> String?
-  {
-    guard let metadata = view.metadata else { return nil }
-    return UnsafeBufferPointer(start: metadata, count: view.metadata_length)
-      .first { copyText($0.key) == "CFBundleIdentifier" }
-      .flatMap { copyText($0.value) }
   }
 
   private static func copyText(_ text: DesktopApplicationsResourceText) -> String? {

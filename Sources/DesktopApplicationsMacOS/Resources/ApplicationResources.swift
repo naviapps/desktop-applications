@@ -113,9 +113,7 @@ public final class ApplicationResources {
     func loadRegisteredResource() -> Resource? {
       let info: ApplicationBundlePolicy.InstalledInfo
       if includeIcon, let probe {
-        info = .init(
-          bundleIdentifier: probe.rawBundleIdentifier.flatMap(
-            ApplicationBundleIdentifierInput.trimmedNonEmpty))
+        info = .init(bundleIdentifier: probe.bundleIdentifier)
       } else {
         info = dependencies.installedInfo(url, includeIcon)
       }

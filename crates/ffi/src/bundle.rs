@@ -159,11 +159,11 @@ unsafe fn path_bytes<'a>(path: ResourceText) -> Option<&'a [u8]> {
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn with_path(
+unsafe fn with_path<Visitor>(
     path: ResourceText,
     flag: u8,
-    visit: Option<ResourceVisitor>,
-    read: impl FnOnce(&[u8], bool, ResourceVisitor),
+    visit: Option<Visitor>,
+    read: impl FnOnce(&[u8], bool, Visitor),
 ) {
     let Some(visit) = visit else { return };
     if flag > 1 {
@@ -268,11 +268,54 @@ pub unsafe extern "C" fn desktop_applications_bundle_probe(
     #[cfg(target_os = "macos")]
     // SAFETY: The caller supplies readable path bytes throughout the visit.
     unsafe {
+        use crate::bundle_metadata::{METADATA_KEYS, resource_probe};
         with_path(path, include_icon, visit, |path, include_icon, visit| {
-            if let Ok(Some(probe)) =
-                catch_unwind(|| crate::bundle_metadata::resource_probe(path, include_icon))
-            {
+            let keys = if include_icon { METADATA_KEYS } else { &[] };
+            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, keys)) {
                 visit_resources(context, visit, Some(&probe.revision), probe.info.as_ref());
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (path, include_icon, context, visit);
+}
+
+/// Visits a resource cache revision and, when include_icon is one, the normalized
+/// identifier from the same plist read used for the icon revision. A missing or
+/// invalid identifier has a null data pointer. An unavailable bundle supplies no
+/// result, as do invalid arguments and platforms other than macOS.
+/// # Safety
+/// Path addresses readable filesystem bytes, which need not be UTF-8. Visit
+/// may be null. The visitor must copy any retained strings before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn desktop_applications_bundle_resource_probe(
+    path: ResourceText,
+    include_icon: u8,
+    context: *mut c_void,
+    visit: Option<extern "C" fn(*mut c_void, ResourceText, ResourceText)>,
+) {
+    #[cfg(target_os = "macos")]
+    // SAFETY: The caller supplies readable path bytes throughout the visit.
+    unsafe {
+        use crate::bundle_metadata::{ICON_METADATA_KEYS, resource_probe};
+        with_path(path, include_icon, visit, |path, include_icon, visit| {
+            let keys = if include_icon {
+                ICON_METADATA_KEYS
+            } else {
+                &[]
+            };
+            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, keys)) {
+                let identifier = probe
+                    .info
+                    .as_ref()
+                    .and_then(|info| info.get("CFBundleIdentifier"))
+                    .filter(|identifier| identifier.len() <= MAX_REQUEST_BYTES)
+                    .and_then(|identifier| {
+                        desktop_applications::IdentifierKind::Bundle
+                            .normalized_value(identifier)
+                            .ok()
+                    });
+                visit(context, text(Some(&probe.revision)), text(identifier));
             }
         });
     }

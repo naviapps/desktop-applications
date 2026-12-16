@@ -21,12 +21,13 @@ use std::{
 };
 
 const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
-const METADATA_KEYS: [&str; 4] = [
+pub(super) const METADATA_KEYS: &[&str] = &[
     "CFBundleIdentifier",
     "CFBundleDisplayName",
     "CFBundleName",
     "CFBundleIconFile",
 ];
+pub(super) const ICON_METADATA_KEYS: &[&str] = &["CFBundleIdentifier", "CFBundleIconFile"];
 
 pub(super) type Metadata = BTreeMap<&'static str, String>;
 
@@ -38,9 +39,9 @@ pub(super) struct ResourceProbe {
 pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
     let path = Path::new(OsStr::from_bytes(path));
     if installed {
-        metadata(&info_plist(path))
+        metadata(&info_plist(path), METADATA_KEYS)
     } else {
-        metadata(path)
+        metadata(path, METADATA_KEYS)
     }
 }
 
@@ -171,7 +172,7 @@ fn file_stamp(path: &Path) -> String {
     revision
 }
 
-pub(super) fn resource_probe(path: &[u8], include_icon: bool) -> Option<ResourceProbe> {
+pub(super) fn resource_probe(path: &[u8], icon_keys: &[&'static str]) -> Option<ResourceProbe> {
     let bundle = Path::new(OsStr::from_bytes(path));
     if !bundle.exists() {
         return None;
@@ -194,7 +195,7 @@ pub(super) fn resource_probe(path: &[u8], include_icon: bool) -> Option<Resource
 
     let plist = info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
-    let info = include_icon.then(|| metadata(&plist));
+    let info = (!icon_keys.is_empty()).then(|| metadata(&plist, icon_keys));
     if let Some(info) = &info {
         // Do not cache a read under a replacement file's revision.
         if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
@@ -218,10 +219,10 @@ pub(super) fn resource_probe(path: &[u8], include_icon: bool) -> Option<Resource
     })
 }
 
-fn metadata(path: &Path) -> Metadata {
+fn metadata(path: &Path, keys: &[&'static str]) -> Metadata {
     read(path, |plist| {
-        METADATA_KEYS
-            .into_iter()
+        keys.iter()
+            .copied()
             .filter_map(|key| Some((key, string(plist, key)?.to_string())))
             .collect()
     })
