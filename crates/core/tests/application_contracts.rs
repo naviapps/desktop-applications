@@ -57,6 +57,74 @@ fn owned_observation_matches_portable_events_and_retains_its_baseline_on_rejecti
 }
 
 #[test]
+fn invalid_observation_baseline_takes_precedence_over_later_samples() {
+    let mut observation = ApplicationObservation::new(
+        ApplicationState {
+            applications: vec![snapshot(40, 0)],
+            frontmost: None,
+        },
+        None,
+    );
+    let invalid_current = ApplicationState {
+        applications: vec![snapshot(0, 100)],
+        frontmost: None,
+    };
+    assert_eq!(
+        observation.advance(invalid_current),
+        Err(ValidationError::IdentityUnavailable)
+    );
+    assert_eq!(
+        observation.advance(ApplicationState::default()),
+        Err(ValidationError::IdentityUnavailable)
+    );
+}
+
+#[test]
+fn observation_reports_refreshed_metadata_when_a_retained_process_terminates() {
+    let initial = snapshot(40, 100);
+    let expected_identifier = ApplicationIdentifier {
+        kind: IdentifierKind::Bundle,
+        value: "com.example.updated".into(),
+    };
+    let selector =
+        ApplicationEventSelector::new(&[Lifecycle::Terminated], Some(&expected_identifier))
+            .unwrap();
+    let mut observation = ApplicationObservation::new(
+        ApplicationState {
+            applications: vec![initial.clone()],
+            frontmost: Some(initial.identity),
+        },
+        Some(selector),
+    );
+    let refreshed = ApplicationSnapshot {
+        identifier: Some(ApplicationIdentifier {
+            value: "\u{2003}com.example.updated\n".into(),
+            ..expected_identifier.clone()
+        }),
+        display_name: Some("Cafe\u{301}".into()),
+        ..initial
+    };
+    assert_eq!(
+        observation.advance(ApplicationState {
+            applications: vec![refreshed.clone()],
+            frontmost: Some(refreshed.identity),
+        }),
+        Ok(vec![])
+    );
+    assert_eq!(
+        observation.advance(ApplicationState::default()),
+        Ok(vec![ApplicationEvent {
+            lifecycle: Lifecycle::Terminated,
+            application: ApplicationSnapshot {
+                identifier: Some(expected_identifier),
+                terminated: true,
+                ..refreshed
+            },
+        }])
+    );
+}
+
+#[test]
 fn event_selection_matches_the_requested_lifecycle_and_exact_identifier_namespace() {
     let lifecycles = [
         Lifecycle::Launched,

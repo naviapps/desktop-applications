@@ -6,6 +6,7 @@ pub use bundle::*;
 pub use resources::*;
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, btree_map::Entry};
 
 /// Identifiers are opaque OS lookup keys, not portable cross-machine identities.
@@ -220,19 +221,11 @@ impl ApplicationEventSelector {
         lifecycle: Lifecycle,
         identifier: Option<&ApplicationIdentifier>,
     ) -> bool {
-        self.matches_parts(lifecycle, identifier.map(ApplicationIdentifier::parts))
-    }
-
-    fn matches_parts(
-        &self,
-        lifecycle: Lifecycle,
-        identifier: Option<(IdentifierKind, &str)>,
-    ) -> bool {
         self.lifecycles & (1 << lifecycle as u8) != 0
             && self
                 .identifier
                 .as_ref()
-                .is_none_or(|expected| Some(expected.parts()) == identifier)
+                .is_none_or(|expected| Some(expected) == identifier)
     }
 }
 
@@ -245,39 +238,18 @@ pub struct ApplicationState {
     pub frontmost: Option<ProcessIdentity>,
 }
 
-struct IndexedApplication<'a> {
-    application: &'a ApplicationSnapshot,
-    normalized_identifier: Option<(IdentifierKind, &'a str)>,
+struct IndexedState<'a> {
+    applications: BTreeMap<u32, Cow<'a, ApplicationSnapshot>>,
+    frontmost: Option<ProcessIdentity>,
 }
 
-impl IndexedApplication<'_> {
-    fn snapshot(&self, terminated: bool) -> ApplicationSnapshot {
-        ApplicationSnapshot {
-            identity: self.application.identity,
-            identifier: self
-                .normalized_identifier
-                .map(|(kind, value)| ApplicationIdentifier {
-                    kind,
-                    value: value.into(),
-                }),
-            display_name: self.application.display_name.clone(),
-            terminated,
-        }
-    }
-}
-
-type IndexedApplications<'a> = BTreeMap<u32, IndexedApplication<'a>>;
-
-fn contains_process(applications: &IndexedApplications<'_>, identity: ProcessIdentity) -> bool {
-    applications
-        .get(&identity.process_id)
-        .is_some_and(|app| app.application.identity == identity)
-}
-
-impl ApplicationState {
-    fn indexed(&self) -> Result<IndexedApplications<'_>, ValidationError> {
+impl<'a> IndexedState<'a> {
+    fn new(
+        sample: impl IntoIterator<Item = Cow<'a, ApplicationSnapshot>>,
+        frontmost: Option<ProcessIdentity>,
+    ) -> Result<Self, ValidationError> {
         let mut applications = BTreeMap::new();
-        for application in &self.applications {
+        for mut application in sample {
             application.identity.validate()?;
             if application.terminated {
                 return Err(ValidationError::Terminated);
@@ -285,29 +257,50 @@ impl ApplicationState {
             let Entry::Vacant(entry) = applications.entry(application.identity.process_id) else {
                 return Err(ValidationError::DuplicateProcess);
             };
-            let normalized_identifier = application
-                .identifier
-                .as_ref()
-                .map(|identifier| {
-                    identifier
-                        .normalized_value()
-                        .map(|value| (identifier.kind, value))
-                })
-                .transpose()?;
-            entry.insert(IndexedApplication {
-                application,
-                normalized_identifier,
-            });
+            if let Some(identifier) = &application.identifier {
+                let value = identifier.normalized_value()?;
+                if value.len() != identifier.value.len() {
+                    let normalized = ApplicationIdentifier {
+                        kind: identifier.kind,
+                        value: value.into(),
+                    };
+                    application.to_mut().identifier = Some(normalized);
+                }
+            }
+            entry.insert(application);
         }
-        if let Some(identity) = self.frontmost {
+        let state = Self {
+            applications,
+            frontmost,
+        };
+        if let Some(identity) = frontmost {
             identity.validate()?;
-            if !contains_process(&applications, identity) {
+            if !state.contains_process(identity) {
                 return Err(ValidationError::TargetChanged);
             }
         }
-        Ok(applications)
+        Ok(state)
     }
 
+    fn contains_process(&self, identity: ProcessIdentity) -> bool {
+        self.applications
+            .get(&identity.process_id)
+            .is_some_and(|app| app.identity == identity)
+    }
+}
+
+impl TryFrom<ApplicationState> for IndexedState<'static> {
+    type Error = ValidationError;
+
+    fn try_from(state: ApplicationState) -> Result<Self, Self::Error> {
+        Self::new(
+            state.applications.into_iter().map(Cow::Owned),
+            state.frontmost,
+        )
+    }
+}
+
+impl ApplicationState {
     /// Events use process identity rather than PID, so a PID reused between
     /// samples produces termination and launch rather than a silent replacement.
     pub fn reconcile(&self, next: &Self) -> Result<(Self, Vec<ApplicationEvent>), ValidationError> {
@@ -321,92 +314,95 @@ impl ApplicationState {
         next: &Self,
         selection: Option<(&[Lifecycle], Option<&ApplicationIdentifier>)>,
     ) -> Result<(Self, Vec<ApplicationEvent>), ValidationError> {
-        let previous = self.indexed()?;
-        let current = next.indexed()?;
+        let previous =
+            IndexedState::new(self.applications.iter().map(Cow::Borrowed), self.frontmost)?;
+        let current =
+            IndexedState::new(next.applications.iter().map(Cow::Borrowed), next.frontmost)?;
         let selector = selection
             .map(|(lifecycles, identifier)| ApplicationEventSelector::new(lifecycles, identifier))
             .transpose()?;
-        let events = lifecycle_events(
-            &previous,
-            &current,
-            self.frontmost,
-            next.frontmost,
-            selector.as_ref(),
-        );
+        let events = lifecycle_events(&previous, &current, selector.as_ref());
         Ok((
             Self {
                 applications: current
+                    .applications
                     .into_values()
-                    .map(|app| app.snapshot(false))
+                    .map(Cow::into_owned)
                     .collect(),
-                frontmost: next.frontmost,
+                frontmost: current.frontmost,
             },
             events,
         ))
     }
 }
 
-/// Retains one baseline and selector for a polling observer. Constructing an
-/// observation emits no events, and a rejected sample leaves its baseline intact.
+/// Retains one baseline and selector for a polling observer. Construction emits
+/// no events. An invalid initial baseline is reported on advance, and a rejected
+/// sample leaves the baseline intact.
 pub struct ApplicationObservation {
-    baseline: ApplicationState,
+    baseline: Result<IndexedState<'static>, ValidationError>,
     selector: Option<ApplicationEventSelector>,
 }
 
 impl ApplicationObservation {
     pub fn new(baseline: ApplicationState, selector: Option<ApplicationEventSelector>) -> Self {
-        Self { baseline, selector }
+        Self {
+            baseline: IndexedState::try_from(baseline),
+            selector,
+        }
     }
 
     pub fn advance(
         &mut self,
         current: ApplicationState,
     ) -> Result<Vec<ApplicationEvent>, ValidationError> {
-        let events = lifecycle_events(
-            &self.baseline.indexed()?,
-            &current.indexed()?,
-            self.baseline.frontmost,
-            current.frontmost,
-            self.selector.as_ref(),
-        );
-        self.baseline = current;
+        let previous = self.baseline.as_ref().map_err(|error| *error)?;
+        let current = IndexedState::try_from(current)?;
+        let events = lifecycle_events(previous, &current, self.selector.as_ref());
+        self.baseline = Ok(current);
         Ok(events)
     }
 }
 
 fn lifecycle_events(
-    previous: &IndexedApplications<'_>,
-    current: &IndexedApplications<'_>,
-    previous_focus: Option<ProcessIdentity>,
-    current_focus: Option<ProcessIdentity>,
+    previous: &IndexedState<'_>,
+    current: &IndexedState<'_>,
     selector: Option<&ApplicationEventSelector>,
 ) -> Vec<ApplicationEvent> {
     let mut events = Vec::new();
-    let mut record = |app: &IndexedApplication<'_>, lifecycle| {
-        if selector.is_none_or(|filter| filter.matches_parts(lifecycle, app.normalized_identifier))
-        {
+    let mut record = |app: &ApplicationSnapshot, lifecycle| {
+        if selector.is_none_or(|filter| filter.matches(lifecycle, app.identifier.as_ref())) {
             events.push(ApplicationEvent {
                 lifecycle,
-                application: app.snapshot(lifecycle == Lifecycle::Terminated),
+                application: ApplicationSnapshot {
+                    terminated: lifecycle == Lifecycle::Terminated,
+                    ..app.clone()
+                },
             });
         }
     };
-    let focus_changed = previous_focus != current_focus;
-    if focus_changed && let Some(identity) = previous_focus {
-        record(&previous[&identity.process_id], Lifecycle::Deactivated);
+    let focus_changed = previous.frontmost != current.frontmost;
+    if focus_changed && let Some(identity) = previous.frontmost {
+        record(
+            &previous.applications[&identity.process_id],
+            Lifecycle::Deactivated,
+        );
     }
     for (sample, other, lifecycle) in [
         (previous, current, Lifecycle::Terminated),
         (current, previous, Lifecycle::Launched),
     ] {
-        for app in sample.values() {
-            if !contains_process(other, app.application.identity) {
+        for app in sample.applications.values() {
+            if !other.contains_process(app.identity) {
                 record(app, lifecycle);
             }
         }
     }
-    if focus_changed && let Some(identity) = current_focus {
-        record(&current[&identity.process_id], Lifecycle::Activated);
+    if focus_changed && let Some(identity) = current.frontmost {
+        record(
+            &current.applications[&identity.process_id],
+            Lifecycle::Activated,
+        );
     }
     events
 }
