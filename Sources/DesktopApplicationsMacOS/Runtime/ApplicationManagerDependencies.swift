@@ -3,6 +3,7 @@ import DesktopApplications
 import Foundation
 
 struct ApplicationManagerDependencies {
+  private(set) var usesNativeQueries = false
   private(set) var allRunningApplications:
     @MainActor @Sendable (NSWorkspace) -> [NSRunningApplication] = { _ in [] }
   private(set) var currentApplication:
@@ -36,24 +37,16 @@ struct ApplicationManagerDependencies {
 
   static func live() -> Self {
     Self(
-      allRunningApplications: { $0.runningApplications },
-      currentApplication: {
-        NSRunningApplication.current
-      },
-      runningApplication: { processIdentifier in
-        NSRunningApplication(processIdentifier: processIdentifier)
-      },
-      runningApplications: { bundleIdentifier in
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
-      },
-      frontmostApplication: { workspace in
-        workspace.frontmostApplication
-      },
+      usesNativeQueries: true,
+      currentApplication: { NativeApplicationRuntime.currentApplication() },
+      runningApplication: { NativeApplicationRuntime.runningApplication(processIdentifier: $0) },
       installedApplicationURL: { workspace, bundleIdentifier in
-        workspace.urlForApplication(withBundleIdentifier: bundleIdentifier)
+        NativeApplicationRuntime.installedApplicationURL(
+          in: workspace, bundleIdentifier: bundleIdentifier)
       },
       installedApplicationURLs: { workspace, bundleIdentifier in
-        workspace.urlsForApplications(withBundleIdentifier: bundleIdentifier)
+        NativeApplicationRuntime.installedApplicationURLs(
+          in: workspace, bundleIdentifier: bundleIdentifier)
       },
       requestConfiguredApplicationOpening: { workspace, url, configuration, completion in
         workspace.openApplication(at: url, configuration: configuration) { application, error in

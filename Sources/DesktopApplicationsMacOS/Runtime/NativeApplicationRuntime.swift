@@ -1,0 +1,173 @@
+import AppKit
+import CDesktopApplications
+import DesktopApplications
+
+enum NativeApplicationRuntime {
+  enum SnapshotQuery: UInt32 {
+    case current = 0
+    case process = 1
+    case workspace = 2
+    case bundle = 3
+    case frontmost = 4
+  }
+
+  enum NameQuery: UInt32 {
+    case frontmostBundleIdentifier = 0
+    case bundleDisplayNames = 1
+  }
+
+  private static var isCompatible: Bool {
+    desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION
+  }
+
+  static func currentApplication() -> NSRunningApplication? {
+    readObjects { desktop_applications_macos_current_application($0, $1) }
+      .first as? NSRunningApplication
+  }
+
+  static func runningApplication(processIdentifier: pid_t) -> NSRunningApplication? {
+    readObjects { desktop_applications_macos_running_application(processIdentifier, $0, $1) }
+      .first as? NSRunningApplication
+  }
+
+  static func frontmostApplication(in workspace: NSWorkspace) -> NSRunningApplication? {
+    withObject(workspace) { workspace in
+      readObjects { desktop_applications_macos_frontmost_application(workspace, $0, $1) }
+        .first as? NSRunningApplication
+    }
+  }
+
+  static func installedApplicationURL(in workspace: NSWorkspace, bundleIdentifier: String) -> URL? {
+    withObject(workspace) { workspace in
+      let object = readObjects(matching: bundleIdentifier) {
+        desktop_applications_macos_installed_application_url(workspace, $0, $1, $2)
+      }.first
+      return (object as? NSURL).map { $0 as URL }
+    }
+  }
+
+  static func installedApplicationURLs(in workspace: NSWorkspace, bundleIdentifier: String) -> [URL]
+  {
+    withObject(workspace) { workspace in
+      readObjects(matching: bundleIdentifier) {
+        desktop_applications_macos_installed_application_urls(workspace, $0, $1, $2)
+      }.compactMap { ($0 as? NSURL).map { $0 as URL } }
+    }
+  }
+
+  static func startTime(for application: NSRunningApplication) -> UInt64 {
+    guard isCompatible else { return 0 }
+    return withObject(application) { desktop_applications_macos_application_start_time($0) }
+  }
+
+  static func snapshot(for application: NSRunningApplication) -> ApplicationSnapshot? {
+    withObject(application) { application in
+      readSnapshots { desktop_applications_macos_application_snapshot(application, $0, $1) }.first
+    }
+  }
+
+  static func snapshots(
+    _ query: SnapshotQuery, in workspace: NSWorkspace, argument: Int = 0,
+    bundleIdentifier: String = ""
+  ) -> [ApplicationSnapshot] {
+    withObject(workspace) { workspace in
+      withText(bundleIdentifier) { identifier in
+        readSnapshots {
+          desktop_applications_macos_visit_snapshots(
+            workspace, query.rawValue, argument, identifier, $0, $1)
+        }
+      }
+    }
+  }
+
+  static func names(
+    _ query: NameQuery, in workspace: NSWorkspace, bundleIdentifier: String = ""
+  ) -> [String?] {
+    guard isCompatible else { return [] }
+    var names: [String?] = []
+    withObject(workspace) { workspace in
+      withText(bundleIdentifier) { identifier in
+        withUnsafeMutablePointer(to: &names) { output in
+          desktop_applications_macos_visit_names(
+            workspace, query.rawValue, identifier, output
+          ) { context, view in
+            context?.assumingMemoryBound(to: [String?].self).pointee.append(
+              NativeApplicationRuntime.copyText(view))
+          }
+        }
+      }
+    }
+    return names
+  }
+
+  private static func readSnapshots(
+    _ read: (UnsafeMutableRawPointer, DesktopApplicationsMacosSnapshotVisitor) -> Void
+  ) -> [ApplicationSnapshot] {
+    guard isCompatible else { return [] }
+    var snapshots: [ApplicationSnapshot] = []
+    withUnsafeMutablePointer(to: &snapshots) { output in
+      read(output) { context, view in
+        guard let context, let view else { return }
+        let snapshot = view.pointee
+        context.assumingMemoryBound(to: [ApplicationSnapshot].self).pointee.append(
+          ApplicationSnapshot(
+            processIdentifier: Int32(exactly: snapshot.process_id) ?? 0,
+            bundleIdentifier: NativeApplicationRuntime.copyText(snapshot.bundle_identifier),
+            displayName: NativeApplicationRuntime.copyText(snapshot.display_name),
+            isTerminated: snapshot.terminated != 0,
+            startTime: snapshot.start_time))
+      }
+    }
+    return snapshots
+  }
+
+  private static func withObject<Value>(
+    _ object: AnyObject, _ body: (UnsafeRawPointer) -> Value
+  ) -> Value {
+    withExtendedLifetime(object) {
+      body(UnsafeRawPointer(Unmanaged.passUnretained(object).toOpaque()))
+    }
+  }
+
+  private static func readObjects(
+    _ read: (UnsafeMutableRawPointer, DesktopApplicationsMacosObjectVisitor) -> Void
+  ) -> [AnyObject] {
+    guard isCompatible else { return [] }
+    var objects: [AnyObject] = []
+    withUnsafeMutablePointer(to: &objects) { output in
+      read(output) { context, object in
+        guard let context, let object else { return }
+        // The borrowed object becomes a strong Swift reference before the visitor returns.
+        context.assumingMemoryBound(to: [AnyObject].self).pointee.append(
+          Unmanaged<AnyObject>.fromOpaque(object).takeUnretainedValue())
+      }
+    }
+    return objects
+  }
+
+  private static func readObjects(
+    matching identifier: String,
+    _ read: (
+      DesktopApplicationsResourceText, UnsafeMutableRawPointer,
+      DesktopApplicationsMacosObjectVisitor
+    ) -> Void
+  ) -> [AnyObject] {
+    withText(identifier) { view in
+      readObjects { read(view, $0, $1) }
+    }
+  }
+
+  private static func withText<Value>(
+    _ text: String, _ body: (DesktopApplicationsResourceText) -> Value
+  ) -> Value {
+    var text = text
+    return text.withUTF8 { bytes in
+      body(DesktopApplicationsResourceText(data: bytes.baseAddress, length: bytes.count))
+    }
+  }
+
+  private static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
+    guard let data = text.data else { return nil }
+    return String(decoding: UnsafeBufferPointer(start: data, count: text.length), as: UTF8.self)
+  }
+}

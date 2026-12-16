@@ -2,7 +2,9 @@
 
 AppKit application discovery, launch, control and lifecycle notifications.
 
-The manager is main-actor isolated and owns native application resources. Hosts
+The manager is main-actor isolated and owns native application resources. Rust
+queries the supplied workspace and reads AppKit snapshots. The Swift adapter
+uses the same AppKit objects for running application control and observation. Hosts
 choose application filtering, permission UX, persistence and product behavior. Window geometry and placement are
 provided by WindowManagement; URLs, folders and action plans belong to DesktopActions.
 

@@ -1,8 +1,31 @@
 use desktop_applications::{
-    ApplicationIdentifier, ApplicationResourceCache,
-    ApplicationResourceIdentity, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
-    ValidationError, validate_target,
+    ApplicationIdentifier, ApplicationResourceCache, ApplicationResourceIdentity,
+    ApplicationSnapshot, IdentifierKind, ProcessIdentity, ValidationError, validate_target,
 };
+
+#[cfg(target_os = "macos")]
+fn check_macos_discovery() {
+    use desktop_applications_macos::{
+        current_application, current_running_application, running_application, snapshot,
+    };
+
+    let process_id = std::process::id();
+    let current = snapshot(&current_running_application());
+    assert!(current.identity.process_id == 0 || current.identity.process_id == process_id);
+    let live_identity =
+        (current.identity.process_id > 0 && !current.terminated).then_some(current.identity);
+    assert_eq!(
+        current_application().map(|value| value.identity),
+        live_identity
+    );
+
+    // AppKit may omit a command-line process from lookups by PID.
+    if let Some(found) = running_application(i32::try_from(process_id).unwrap()) {
+        assert_eq!(found.identity.process_id, process_id);
+        assert!(!found.terminated);
+    }
+    assert!(running_application(0).is_none());
+}
 
 fn main() {
     let identifier = ApplicationIdentifier {
@@ -42,9 +65,15 @@ fn main() {
         .generation;
     assert!(cache.check_load(generation, false));
 
-    let invalidation = cache.invalidate(Some((normalized.kind, &normalized.value))).unwrap();
+    let invalidation = cache
+        .invalidate(Some((normalized.kind, &normalized.value)))
+        .unwrap();
     assert_eq!(invalidation, [generation]);
     assert!(!cache.check_load(generation, true));
+
+    #[cfg(target_os = "macos")]
+    check_macos_discovery();
+
     println!(
         "Standalone Rust Git DesktopApplications consumer passed identity, stale target and cache invalidation."
     );

@@ -9,12 +9,19 @@ sys_includes = ["stddef.h", "stdint.h"]
 usize_is_size_t = true
 documentation_style = "c99"
 
+[defines]
+"target_os = macos" = "__APPLE__"
+
 [export.rename]
 BundleLaunchKind = "DesktopApplicationsBundleLaunchKind"
 BundleMetadataEntry = "DesktopApplicationsBundleMetadataEntry"
 BundleRegistrationFallback = "DesktopApplicationsBundleRegistrationFallback"
 BundleResourceView = "DesktopApplicationsBundleResourceView"
 IdentifierRange = "DesktopApplicationsIdentifierRange"
+MacosObjectVisitor = "DesktopApplicationsMacosObjectVisitor"
+MacosSnapshotView = "DesktopApplicationsMacosSnapshotView"
+MacosSnapshotVisitor = "DesktopApplicationsMacosSnapshotVisitor"
+MacosTextVisitor = "DesktopApplicationsMacosTextVisitor"
 ResourceCache = "DesktopApplicationsResourceCache"
 ResourceIdentifier = "DesktopApplicationsResourceIdentifier"
 ResourceIdentity = "DesktopApplicationsResourceIdentity"

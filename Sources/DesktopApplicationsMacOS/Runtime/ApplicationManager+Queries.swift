@@ -13,7 +13,11 @@ extension ApplicationManager {
   public func runningApplications(activationPolicy: NSApplication.ActivationPolicy? = nil)
     -> [ApplicationSnapshot]
   {
-    dependencies.allRunningApplications(workspace)
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.snapshots(
+        .workspace, in: workspace, argument: activationPolicy?.rawValue ?? -1)
+    }
+    return dependencies.allRunningApplications(workspace)
       .filter { activationPolicy == nil || $0.activationPolicy == activationPolicy }
       .compactMap { Self.snapshot(for: $0) }
   }
@@ -37,11 +41,19 @@ extension ApplicationManager {
 
   /// Returns a snapshot for the current application, if it is available.
   public func currentApplication() -> ApplicationSnapshot? {
-    dependencies.currentApplication().flatMap(Self.snapshot)
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.snapshots(.current, in: workspace).first
+    }
+    return dependencies.currentApplication().flatMap(Self.snapshot)
   }
 
   /// Returns a snapshot for a running process identifier.
   public func runningApplication(processIdentifier: pid_t) -> ApplicationSnapshot? {
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.snapshots(
+        .process, in: workspace, argument: Int(processIdentifier)
+      ).first
+    }
     switch runningApplication(matchingProcessIdentifier: processIdentifier) {
     case .success(let application):
       return Self.snapshot(for: application)
@@ -52,6 +64,10 @@ extension ApplicationManager {
 
   /// Returns running applications matching the bundle identifier.
   public func runningApplications(bundleIdentifier: String) -> [ApplicationSnapshot] {
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.snapshots(
+        .bundle, in: workspace, bundleIdentifier: bundleIdentifier)
+    }
     guard let bundleIdentifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
     else {
       return []
@@ -62,17 +78,27 @@ extension ApplicationManager {
   }
 
   func runningDisplayNames(matchingBundleIdentifier bundleIdentifier: String) -> [String?] {
-    runningApplications(matchingBundleIdentifier: bundleIdentifier).map(\.displayName)
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.names(
+        .bundleDisplayNames, in: workspace, bundleIdentifier: bundleIdentifier)
+    }
+    return runningApplications(matchingBundleIdentifier: bundleIdentifier).map(\.displayName)
   }
 
   /// Returns the current frontmost application, if one is available.
   public func frontmostApplication() -> ApplicationSnapshot? {
-    frontmostRunningApplication().map(ApplicationSnapshot.init(runningApplication:))
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.snapshots(.frontmost, in: workspace).first
+    }
+    return frontmostRunningApplication().map(ApplicationSnapshot.init(runningApplication:))
   }
 
   /// Returns the recorded bundle identifier of the current live frontmost application.
   public func frontmostApplicationBundleIdentifier() -> String? {
-    frontmostRunningApplication()?.bundleIdentifier
+    if dependencies.usesNativeQueries {
+      return NativeApplicationRuntime.names(.frontmostBundleIdentifier, in: workspace).first ?? nil
+    }
+    return frontmostRunningApplication()?.bundleIdentifier
   }
 
   /// Returns the installed application URL matching the bundle identifier.

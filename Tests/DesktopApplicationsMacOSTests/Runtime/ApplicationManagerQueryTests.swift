@@ -288,8 +288,34 @@ final class ApplicationManagerQueryTests: XCTestCase {
     XCTAssertNil(runtime.installedApplicationURL(bundleIdentifier: "   "))
   }
 
+  func testLiveRegistrationQueriesUseTheSuppliedWorkspaceInNativeOrder() {
+    let workspace = RegistrationWorkspace()
+    let manager = ApplicationManager(workspace: workspace)
+    let bundleIdentifier = " com.example.app\n"
+
+    XCTAssertEqual(
+      manager.installedApplicationURL(bundleIdentifier: bundleIdentifier),
+      workspace.preferred)
+    XCTAssertEqual(
+      manager.installedApplicationURLs(bundleIdentifier: bundleIdentifier),
+      [workspace.other, workspace.preferred])
+  }
+
   private static let bundleIdentifier = "com.example.app"
 
+}
+
+private final class RegistrationWorkspace: NSWorkspace, @unchecked Sendable {
+  let preferred = URL(fileURLWithPath: "/Applications/Preferred.app", isDirectory: true)
+  let other = URL(fileURLWithPath: "/Applications/Other Copy.app", isDirectory: true)
+
+  override func urlForApplication(withBundleIdentifier bundleIdentifier: String) -> URL? {
+    bundleIdentifier == "com.example.app" ? preferred : nil
+  }
+
+  override func urlsForApplications(withBundleIdentifier bundleIdentifier: String) -> [URL] {
+    bundleIdentifier == "com.example.app" ? [other, preferred] : []
+  }
 }
 
 private struct BundleIdentifierOnlyApplication: ApplicationManagerRunningApplication {

@@ -1,11 +1,11 @@
 # DesktopApplications
 
-Application identity, discovery and lifecycle SDK with Rust interfaces, a native
-Rust Windows adapter, and Swift and C interfaces on macOS.
+Application identity, discovery and lifecycle SDK with native Rust adapters for
+macOS and Windows, plus Swift and C interfaces on macOS.
 
-Rust owns identifier normalization, recorded process validation, bundle lookup
-and display name policy, lifecycle reconciliation and bounded resource-cache
-decisions. Native adapters own OS application resources and effects. Hosts own
+Rust owns identifier normalization, recorded process validation, macOS discovery,
+bundle lookup and display name policy, lifecycle reconciliation, and bounded
+resource-cache decisions. Native adapters own OS application resources and effects. Hosts own
 application selection, product policy, permission prompts, persistence and UI.
 Window control belongs to
 [WindowManagement](https://github.com/naviapps/window-management); URL, file,
@@ -63,14 +63,18 @@ framework, including `899378d12652b51afbbeb67b223a93bb6940b50b`.
 ## Install from Rust or C
 
 The public `desktop-applications` crate requires Rust 1.99 or later and the
-target platform linker. It uses Serde and does not link the SDK's C framework
-or build a native discovery adapter. Replace the placeholder with a full
+target platform linker. Select `desktop-applications-macos` from the same Git
+revision to query AppKit directly on macOS. Replace the placeholder with a full
 published commit:
 
 ```toml
 [dependencies]
 desktop-applications = { git = "https://github.com/naviapps/desktop-applications.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
+
+The [macOS crate](crates/macos/src/lib.rs) returns owned application snapshots,
+supports lightweight frontmost identifier queries, and accepts an explicit
+AppKit workspace for workspace queries.
 
 For C on macOS 26 or later, generate the XCFramework with
 `mise run prepare-native`, then install `CDesktopApplications.framework` from
@@ -91,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 12 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 13 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -107,6 +111,12 @@ plan, display-name admission, and registration fallback are platform-independent
 normalized identifier within the caller's UTF-8 input.
 `desktop_applications_validate_target` takes two typed process views and
 returns a validation status.
+
+The [macOS query functions](crates/ffi/src/macos.rs) visit borrowed AppKit
+objects synchronously. Retain an object inside the visitor to keep using it
+after the call. `desktop_applications_macos_application_snapshot` visits recorded
+values for a supplied application. Copy its strings inside the visitor. Call
+workspace queries on the main thread with the workspace kept alive.
 
 Keep an independent resource-cache owner alive for all its queries;
 destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a
@@ -238,8 +248,8 @@ resolves a fresh lock from the exact SDK commit through an owned local Git mirro
 Its independent Cargo cache may fetch registry crates separately from the workspace
 fetch. The [C client](fixtures/consumers/c/main.c)
 compiles against a copy of the generated framework and notices. Both exercise
-synthetic normalization, stale-target rejection and cache invalidation without
-discovering or controlling applications. A shallow checkout needs a complete local
+synthetic normalization, stale-target rejection, cache invalidation and passive
+AppKit discovery for the current process. A shallow checkout needs a complete local
 mirror or bundle. Run `mise run sdk-tooling -- rust-c-consumers --git-source <path>`
 to use that source.
 
@@ -288,8 +298,9 @@ deployment target and packaged output hashes. The distribution check archives th
 generated framework with `Artifacts/native-build.json` for its verified source.
 
 The build gathers registry notices from the archives pinned in `Cargo.lock`.
-Dependency-specific originals live under `ThirdParty/`. The pinned SDK Tooling
-package provides the Rust runtime notices and provenance for the release in
+Dependency-specific originals live under `ThirdParty/`, including the
+[objc2 MIT notice](https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt).
+The pinned SDK Tooling package provides the Rust runtime notices and provenance for the release in
 `rust-toolchain.toml`. The build verifies the standard library HTML from the
 selected compiler against that provenance.
 The framework includes the original notice bodies in `Resources/ThirdPartyNotices.txt`.

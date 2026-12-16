@@ -12,25 +12,28 @@ public struct RunningApplicationInstance: Sendable {
     guard processIdentifier > 0 else { return nil }
     return Self(
       processIdentifier: processIdentifier,
-      application: NSRunningApplication(processIdentifier: processIdentifier))
+      application: NativeApplicationRuntime.runningApplication(processIdentifier: processIdentifier)
+    )
   }
 
   /// Records the application that is currently frontmost.
   @MainActor
   public static func captureFrontmost() -> Self? {
-    guard let application = NSWorkspace.shared.frontmostApplication else { return nil }
+    guard let application = NativeApplicationRuntime.frontmostApplication(in: .shared) else {
+      return nil
+    }
     return Self(processIdentifier: application.processIdentifier, application: application)
   }
 
   /// Checks whether the process still represents this recorded instance. This may run off the main actor.
   public nonisolated func isCurrent() -> Bool {
-    matches(NSRunningApplication(processIdentifier: processIdentifier))
+    matches(NativeApplicationRuntime.runningApplication(processIdentifier: processIdentifier))
   }
 
   /// Checks whether the same application instance is still frontmost.
   @MainActor
   public func isCurrentFrontmost() -> Bool {
-    matches(NSWorkspace.shared.frontmostApplication)
+    matches(NativeApplicationRuntime.frontmostApplication(in: .shared))
   }
 
   nonisolated init?(processIdentifier: pid_t, application: (any RunningApplicationInstanceRecord)?)

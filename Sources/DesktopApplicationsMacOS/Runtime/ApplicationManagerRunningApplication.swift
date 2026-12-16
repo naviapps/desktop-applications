@@ -17,12 +17,7 @@ protocol ApplicationManagerRunningApplication {
 
 extension NSRunningApplication: ApplicationManagerRunningApplication {
   nonisolated var startTime: UInt64 {
-    guard let launchDate else { return 0 }
-    let microseconds = (launchDate.timeIntervalSince1970 * 1_000_000).rounded()
-    guard microseconds.isFinite, microseconds > 0, microseconds < Double(UInt64.max) else {
-      return 0
-    }
-    return UInt64(microseconds)
+    NativeApplicationRuntime.startTime(for: self)
   }
 
   var displayName: String? {

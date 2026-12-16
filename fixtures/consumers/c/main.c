@@ -101,10 +101,34 @@ static void check_target_identity(void) {
            DesktopApplicationsValidationStatus_InvalidIdentifier);
 }
 
+static void check_current_snapshot(void *context,
+                                   const DesktopApplicationsMacosSnapshotView *snapshot) {
+    assert(snapshot != NULL);
+    // AppKit may have no live process record for a command-line client.
+    assert(snapshot->process_id == 0 || snapshot->process_id == (uint32_t)getpid());
+    assert(snapshot->terminated <= 1);
+    ++*(unsigned *)context;
+}
+
+static void check_current_application(void *context, const void *application) {
+    assert(application != NULL);
+    desktop_applications_macos_application_snapshot(application, context, check_current_snapshot);
+}
+
+static void check_application_discovery(void) {
+    unsigned visits = 0;
+    desktop_applications_macos_application_snapshot(NULL, &visits, check_current_snapshot);
+    desktop_applications_macos_running_application(0, &visits, check_current_application);
+    assert(visits == 0);
+    desktop_applications_macos_current_application(&visits, check_current_application);
+    assert(visits == 1);
+}
+
 int main(void) {
     assert(desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION);
     check_target_identity();
     check_bundle_metadata();
+    check_application_discovery();
     unsigned visits = 0;
     desktop_applications_bundle_launch_plan(text("Example.APP"), &visits, check_launch_plan);
     assert(visits == 1);

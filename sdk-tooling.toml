@@ -12,7 +12,7 @@ executable = "DesktopApplicationsConsumer"
 
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-applications.git"
-rust_packages = ["desktop-applications"]
+rust_packages = ["desktop-applications", "desktop-applications-macos"]
 
 [checks.rust_c.c]
 framework = "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework"

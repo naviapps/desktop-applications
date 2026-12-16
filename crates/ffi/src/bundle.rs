@@ -7,7 +7,7 @@ use desktop_applications::{
 
 use crate::{MAX_REQUEST_BYTES, ResourceText};
 
-fn text(value: Option<&str>) -> ResourceText {
+pub(super) fn text(value: Option<&str>) -> ResourceText {
     value.map_or(
         ResourceText {
             data: null(),

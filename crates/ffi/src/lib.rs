@@ -5,9 +5,13 @@ use std::panic::catch_unwind;
 #[cfg(target_os = "macos")]
 mod bundle_metadata;
 mod identity;
+#[cfg(target_os = "macos")]
+mod macos;
 mod resource_cache;
 pub use bundle::*;
 pub use identity::*;
+#[cfg(target_os = "macos")]
+pub use macos::*;
 pub use resource_cache::*;
 
 #[cfg(test)]
@@ -15,7 +19,7 @@ mod transport_tests;
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 12u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 13u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {

@@ -12,7 +12,9 @@ let package = Package(
     .binaryTarget(
       name: "CDesktopApplications", path: "Artifacts/CDesktopApplications.xcframework"),
     .target(name: "DesktopApplications", dependencies: ["CDesktopApplications"]),
-    .target(name: "DesktopApplicationsMacOS", dependencies: ["DesktopApplications"]),
+    .target(
+      name: "DesktopApplicationsMacOS",
+      dependencies: ["DesktopApplications", "CDesktopApplications"]),
     .testTarget(name: "DesktopApplicationsTests", dependencies: ["DesktopApplications"]),
     .testTarget(
       name: "DesktopApplicationsMacOSTests",
