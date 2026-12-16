@@ -62,6 +62,38 @@ fn bundle_lookup_preserves_live_candidates_and_recorded_names_in_order() {
 }
 
 #[test]
+fn running_name_selection_preserves_order_spelling_and_byte_limit() {
+    let maximum_bytes = 10;
+    let oversized = "é".repeat(maximum_bytes / 2 + 1);
+    let recorded = " E\u{301}\0 \n";
+    let names = [
+        None,
+        Some("\u{200b}\t".into()),
+        Some(oversized),
+        Some(recorded.into()),
+    ]
+    .into_iter()
+    .chain(std::iter::once_with(|| {
+        panic!("selection read past the first usable name");
+    }));
+    assert_eq!(
+        first_usable_running_display_name(names, maximum_bytes).as_deref(),
+        Some(recorded)
+    );
+
+    let limit = "é".repeat(maximum_bytes / 2);
+    assert_eq!(
+        first_usable_running_display_name([Some(limit)].into_iter(), maximum_bytes)
+            .map(|name| name.len()),
+        Some(maximum_bytes)
+    );
+    assert_eq!(
+        first_usable_running_display_name([None, Some("".into())].into_iter(), maximum_bytes),
+        None
+    );
+}
+
+#[test]
 fn invalid_bundle_queries_do_not_lookup_candidates() {
     for invalid in ["", "\t\n", "com.example.\0app", "com.example.\napp"] {
         let applications = matching_running_applications(invalid, |_| {

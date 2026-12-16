@@ -3,6 +3,7 @@
 
 use desktop_applications::{
     ApplicationIdentifier, ApplicationSnapshot, IdentifierKind, ProcessIdentity,
+    select_display_name,
 };
 use objc2::rc::{Retained, autoreleasepool};
 pub use objc2_app_kit::{
@@ -112,6 +113,22 @@ pub fn running_display_names_with_bundle_identifier(
             .iter()
             .map(|application| recorded_display_name(application))
             .collect()
+    })
+}
+
+/// Returns the first usable recorded name whose UTF-8 length fits the limit.
+pub fn running_display_name_with_bundle_identifier(
+    bundle_identifier: &str,
+    maximum_bytes: usize,
+) -> Option<String> {
+    autoreleasepool(|_| {
+        let applications = matching_running_applications(bundle_identifier, bundle_candidates);
+        first_usable_running_display_name(
+            applications
+                .iter()
+                .map(|application| recorded_display_name(application)),
+            maximum_bytes,
+        )
     })
 }
 
@@ -285,6 +302,13 @@ fn matching_running_applications(
 
 fn recorded_display_name(application: &NSRunningApplication) -> Option<String> {
     application.localizedName().as_deref().map(copy_string)
+}
+
+fn first_usable_running_display_name(
+    names: impl Iterator<Item = Option<String>>,
+    maximum_bytes: usize,
+) -> Option<String> {
+    select_display_name(names.map(|name| name.filter(|name| name.len() <= maximum_bytes)))
 }
 
 fn bundle_identifier_matches(actual: &NSString, expected: &NSString) -> bool {
