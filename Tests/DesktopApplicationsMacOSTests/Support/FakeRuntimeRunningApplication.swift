@@ -13,9 +13,11 @@ final class FakeRuntimeRunningApplication: ApplicationManagerRunningApplication 
   var activationRequestAccepted: Bool
   var gracefulTerminationRequestAccepted: Bool
   var forcedTerminationRequestAccepted: Bool
+  var hideRequestAccepted: Bool
   private(set) var activationOptions: [NSApplication.ActivationOptions] = []
   private(set) var gracefulTerminationRequestCount = 0
   private(set) var forcedTerminationRequestCount = 0
+  private(set) var hideRequestCount = 0
 
   init(
     processIdentifier: pid_t = 123,
@@ -24,7 +26,8 @@ final class FakeRuntimeRunningApplication: ApplicationManagerRunningApplication 
     isTerminated: Bool = false,
     activationRequestAccepted: Bool = true,
     gracefulTerminationRequestAccepted: Bool = true,
-    forcedTerminationRequestAccepted: Bool = true
+    forcedTerminationRequestAccepted: Bool = true,
+    hideRequestAccepted: Bool = true
   ) {
     self.processIdentifier = processIdentifier
     self.bundleIdentifier = bundleIdentifier
@@ -33,6 +36,7 @@ final class FakeRuntimeRunningApplication: ApplicationManagerRunningApplication 
     self.activationRequestAccepted = activationRequestAccepted
     self.gracefulTerminationRequestAccepted = gracefulTerminationRequestAccepted
     self.forcedTerminationRequestAccepted = forcedTerminationRequestAccepted
+    self.hideRequestAccepted = hideRequestAccepted
   }
 
   func activate(options: NSApplication.ActivationOptions) -> Bool {
@@ -50,5 +54,8 @@ final class FakeRuntimeRunningApplication: ApplicationManagerRunningApplication 
     return forcedTerminationRequestAccepted
   }
 
-  func requestHide() -> Bool { true }
+  func requestHide() -> Bool {
+    hideRequestCount += 1
+    return hideRequestAccepted
+  }
 }

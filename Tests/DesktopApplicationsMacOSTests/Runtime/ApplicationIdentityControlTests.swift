@@ -28,6 +28,7 @@ final class ApplicationIdentityControlTests: XCTestCase {
       let manager = applicationRuntimeRejectingRunningApplicationLookup(
         "Unexpected live process lookup for \(label).")
       XCTAssertEqual(manager.activateApplication(snapshot), .failed(error), "Activation: \(label)")
+      XCTAssertEqual(manager.hideApplication(snapshot), .failed(error), "Hide: \(label)")
       XCTAssertEqual(
         manager.terminateApplication(snapshot), .failed(error), "Termination: \(label)")
     }
@@ -81,6 +82,15 @@ final class ApplicationIdentityControlTests: XCTestCase {
         XCTAssertEqual(live.activationOptions, accepted ? [[]] : [], "Activation effects: \(label)")
         XCTAssertEqual(live.gracefulTerminationRequestCount, 0, "Activation effects: \(label)")
         XCTAssertEqual(live.forcedTerminationRequestCount, 0, "Activation effects: \(label)")
+        XCTAssertEqual(live.hideRequestCount, 0, "Activation effects: \(label)")
+      }
+
+      XCTAssertEqual(manager.hideApplication(snapshot), outcome, "Hide: \(label)")
+      if let live {
+        XCTAssertEqual(live.activationOptions, accepted ? [[]] : [], "Hide effects: \(label)")
+        XCTAssertEqual(live.gracefulTerminationRequestCount, 0, "Hide effects: \(label)")
+        XCTAssertEqual(live.forcedTerminationRequestCount, 0, "Hide effects: \(label)")
+        XCTAssertEqual(live.hideRequestCount, accepted ? 1 : 0, "Hide effects: \(label)")
       }
 
       XCTAssertEqual(manager.terminateApplication(snapshot), outcome, "Termination: \(label)")
@@ -90,6 +100,7 @@ final class ApplicationIdentityControlTests: XCTestCase {
         XCTAssertEqual(
           live.gracefulTerminationRequestCount, accepted ? 1 : 0, "Termination effects: \(label)")
         XCTAssertEqual(live.forcedTerminationRequestCount, 0, "Termination effects: \(label)")
+        XCTAssertEqual(live.hideRequestCount, accepted ? 1 : 0, "Termination effects: \(label)")
       }
     }
   }
@@ -101,10 +112,12 @@ final class ApplicationIdentityControlTests: XCTestCase {
     let recorded = ApplicationSnapshot(
       processIdentifier: 456, bundleIdentifier: live.bundleIdentifier, startTime: 100)
     XCTAssertEqual(manager.activateApplication(recorded), .failed(.processIdentityMismatch))
+    XCTAssertEqual(manager.hideApplication(recorded), .failed(.processIdentityMismatch))
     XCTAssertEqual(manager.terminateApplication(recorded), .failed(.processIdentityMismatch))
     XCTAssertTrue(live.activationOptions.isEmpty)
     XCTAssertEqual(live.gracefulTerminationRequestCount, 0)
     XCTAssertEqual(live.forcedTerminationRequestCount, 0)
+    XCTAssertEqual(live.hideRequestCount, 0)
   }
 
   func testUnknownCreationMetadataNeverAuthorizesSnapshotControl() {
@@ -136,12 +149,14 @@ final class ApplicationIdentityControlTests: XCTestCase {
 
   func testMatchingCreationMetadataPermitsNativeRequestAndPreservesRejection() {
     let live = FakeRuntimeRunningApplication(
-      processIdentifier: 456, activationRequestAccepted: false)
+      processIdentifier: 456, activationRequestAccepted: false, hideRequestAccepted: false)
     let manager = applicationRuntimeReturningRunningApplication(live, for: 456)
     let recorded = ApplicationSnapshot(
       processIdentifier: 456, bundleIdentifier: live.bundleIdentifier, startTime: live.startTime)
     XCTAssertEqual(manager.activateApplication(recorded), .failed(.requestRejected))
     XCTAssertEqual(live.activationOptions.count, 1)
+    XCTAssertEqual(manager.hideApplication(recorded), .failed(.requestRejected))
+    XCTAssertEqual(live.hideRequestCount, 1)
     XCTAssertEqual(manager.terminateApplication(recorded), .requestAccepted)
     XCTAssertEqual(live.gracefulTerminationRequestCount, 1)
   }

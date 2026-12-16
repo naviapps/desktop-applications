@@ -1,55 +1,111 @@
-import Foundation
+import AppKit
 import Synchronization
 import XCTest
 
 @testable import DesktopApplicationsMacOS
 
+@MainActor
 final class RunningApplicationInstanceTests: XCTestCase {
-  func testCaptureRequiresTheRequestedLiveProcessAndItsLaunchDate() {
-    XCTAssertNil(RunningApplicationInstance(processIdentifier: 0, application: Record(pid: 0)))
-    XCTAssertNil(RunningApplicationInstance(processIdentifier: 42, application: nil))
-    XCTAssertNil(RunningApplicationInstance(processIdentifier: 42, application: Record(pid: 43)))
-    XCTAssertNil(
-      RunningApplicationInstance(processIdentifier: 42, application: Record(launchDate: nil)))
-    XCTAssertNil(
-      RunningApplicationInstance(processIdentifier: 42, application: Record(terminated: true)))
+  func testPIDCaptureRejectsInvalidProcessIdentifiersOffTheMainActor() async {
+    let rejected = await Task.detached {
+      RunningApplicationInstance.capture(processIdentifier: 0) == nil
+        && RunningApplicationInstance.capture(processIdentifier: -1) == nil
+    }.value
+    XCTAssertTrue(rejected)
   }
 
-  func testMatchRequiresTheExactLaunchDateAndRejectsMissingOrTerminatedRecords() throws {
-    let recorded = Record()
-    let instance = try XCTUnwrap(
-      RunningApplicationInstance(processIdentifier: 42, application: recorded))
-    XCTAssertEqual(instance.processIdentifier, 42)
-    XCTAssertEqual(instance.bundleIdentifier, recorded.bundleIdentifier)
-    XCTAssertTrue(instance.matches(Record()))
-    XCTAssertFalse(instance.matches(Record(pid: 43)))
-    XCTAssertFalse(
-      instance.matches(Record(launchDate: Date(timeIntervalSinceReferenceDate: (100.0).nextUp))))
-    XCTAssertFalse(instance.matches(Record(launchDate: nil)))
-    XCTAssertFalse(instance.matches(Record(terminated: true)))
-    XCTAssertFalse(instance.matches(nil))
+  func testFrontmostCaptureRequiresALiveProcessWithALaunchDate() {
+    let workspace = InstanceWorkspace()
+    XCTAssertNil(RunningApplicationInstance.captureFrontmost(in: workspace))
 
-    recorded.terminate()
-    XCTAssertFalse(instance.matches(Record()))
+    for application in [InstanceApplication(pid: 0), InstanceApplication(launchDate: nil)] {
+      workspace.setFrontmost(application)
+      XCTAssertNil(RunningApplicationInstance.captureFrontmost(in: workspace))
+    }
+    let terminated = InstanceApplication()
+    terminated.markTerminated()
+    workspace.setFrontmost(terminated)
+    XCTAssertNil(RunningApplicationInstance.captureFrontmost(in: workspace))
+  }
+
+  func testFrontmostMatchRequiresTheExactLaunchDateAndALiveRecordedApplication() throws {
+    let workspace = InstanceWorkspace()
+    let identifier = " com.example.Cafe\u{301} "
+    let recorded = InstanceApplication(bundleIdentifier: identifier)
+    workspace.setFrontmost(recorded)
+    let instance = try XCTUnwrap(
+      RunningApplicationInstance.captureFrontmost(in: workspace))
+    XCTAssertEqual(instance.processIdentifier, 42)
+    XCTAssertTrue(try XCTUnwrap(instance.bundleIdentifier).utf8.elementsEqual(identifier.utf8))
+
+    workspace.setFrontmost(InstanceApplication(bundleIdentifier: "com.example.other"))
+    XCTAssertTrue(instance.isCurrentFrontmost(in: workspace))
+    let terminated = InstanceApplication()
+    terminated.markTerminated()
+    let differentDate = Date(timeIntervalSinceReferenceDate: (100.0).nextUp)
+    for application in [
+      InstanceApplication(pid: 43), InstanceApplication(launchDate: differentDate),
+      InstanceApplication(launchDate: nil), terminated, nil,
+    ] {
+      workspace.setFrontmost(application)
+      XCTAssertFalse(instance.isCurrentFrontmost(in: workspace))
+    }
+
+    workspace.setFrontmost(InstanceApplication())
+    recorded.markTerminated()
+    XCTAssertFalse(instance.isCurrentFrontmost(in: workspace))
+  }
+
+  func testInstanceCopiesKeepTheRecordedApplicationAlive() throws {
+    let workspace = InstanceWorkspace()
+    weak var recorded: InstanceApplication?
+    var original: RunningApplicationInstance? = try autoreleasepool {
+      let application = InstanceApplication(bundleIdentifier: nil)
+      recorded = application
+      workspace.setFrontmost(application)
+      defer { workspace.setFrontmost(nil) }
+      return try XCTUnwrap(RunningApplicationInstance.captureFrontmost(in: workspace))
+    }
+    var copy = original
+    original = nil
+    XCTAssertNotNil(recorded)
+    XCTAssertEqual(copy?.processIdentifier, 42)
+    XCTAssertNil(copy?.bundleIdentifier)
+    copy = nil
+    XCTAssertNil(recorded)
   }
 }
 
-private final class Record: RunningApplicationInstanceRecord {
-  let processIdentifier: pid_t
-  let bundleIdentifier: String? = "com.example.app"
-  let launchDate: Date?
-  private let terminated: Mutex<Bool>
+private final class InstanceWorkspace: NSWorkspace, @unchecked Sendable {
+  private let frontmost = Mutex<NSRunningApplication?>(nil)
 
-  var isTerminated: Bool { terminated.withLock { $0 } }
+  override var frontmostApplication: NSRunningApplication? { frontmost.withLock { $0 } }
+
+  func setFrontmost(_ application: NSRunningApplication?) {
+    frontmost.withLock { $0 = application }
+  }
+}
+
+private final class InstanceApplication: NSRunningApplication, @unchecked Sendable {
+  private let pid: pid_t
+  private let identifier: String?
+  private let date: Date?
+  private let terminationState = Mutex(false)
+
+  override var processIdentifier: pid_t { pid }
+  override var bundleIdentifier: String? { identifier }
+  override var launchDate: Date? { date }
+  override var isTerminated: Bool { terminationState.withLock { $0 } }
 
   init(
     pid: pid_t = 42, launchDate: Date? = Date(timeIntervalSinceReferenceDate: 100),
-    terminated: Bool = false
+    bundleIdentifier: String? = "com.example.app"
   ) {
-    processIdentifier = pid
-    self.launchDate = launchDate
-    self.terminated = Mutex(terminated)
+    self.pid = pid
+    identifier = bundleIdentifier
+    date = launchDate
+    super.init()
   }
 
-  func terminate() { terminated.withLock { $0 = true } }
+  func markTerminated() { terminationState.withLock { $0 = true } }
 }

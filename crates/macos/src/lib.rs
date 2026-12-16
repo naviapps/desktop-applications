@@ -1,4 +1,4 @@
-//! AppKit application discovery and snapshot projection on macOS 26 and later.
+//! AppKit application discovery, identity and control on macOS 26 and later.
 #![cfg(target_os = "macos")]
 
 use desktop_applications::{
@@ -10,8 +10,16 @@ pub use objc2_foundation::NSURL;
 use objc2_foundation::{NSRange, NSString};
 use std::ptr::NonNull;
 
+mod control;
+mod instance;
 #[cfg(test)]
 mod tests;
+
+pub use control::{
+    ApplicationControl, ApplicationControlError, activate_current_application,
+    control_running_application,
+};
+pub use instance::RunningApplicationInstance;
 
 /// Returns the current application's snapshot if it has a live process.
 pub fn current_application() -> Option<ApplicationSnapshot> {

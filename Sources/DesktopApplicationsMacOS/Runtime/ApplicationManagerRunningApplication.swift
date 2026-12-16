@@ -1,6 +1,6 @@
 import AppKit
 
-/// Provides the live operations DesktopApplications can request from a running application.
+/// Provides running application metadata and effects for an injected runtime.
 @MainActor
 protocol ApplicationManagerRunningApplication {
   var processIdentifier: pid_t { get }
@@ -13,24 +13,4 @@ protocol ApplicationManagerRunningApplication {
   func requestGracefulTermination() -> Bool
   func requestForcedTermination() -> Bool
   func requestHide() -> Bool
-}
-
-extension NSRunningApplication: ApplicationManagerRunningApplication {
-  nonisolated var startTime: UInt64 {
-    NativeApplicationRuntime.startTime(for: self)
-  }
-
-  var displayName: String? {
-    localizedName
-  }
-
-  func requestGracefulTermination() -> Bool {
-    terminate()
-  }
-
-  func requestForcedTermination() -> Bool {
-    forceTerminate()
-  }
-
-  func requestHide() -> Bool { hide() }
 }

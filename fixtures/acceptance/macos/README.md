@@ -60,7 +60,8 @@ outer temporary work root.
 
 The default run also opens the owned Target in accepting and refusing modes,
 records launch and termination notifications, rejects a deliberately stale
-creation token, and requests activation. A detached task captures and rechecks
+creation token, observes the application becoming hidden, and requests activation.
+A detached task captures and rechecks
 the instance by PID before and after termination. It verifies graceful termination in
 accepting mode, continued execution after a graceful refusal, then forced
 termination of the owned process. Foreground activation is subject to OS policy;

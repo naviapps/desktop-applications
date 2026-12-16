@@ -21,7 +21,7 @@ extension ApplicationSnapshot {
     }
   }
 
-  private func withNativeTarget<Result>(_ body: (DesktopApplicationsTargetView) -> Result) -> Result
+  package func withNativeTarget<Result>(_ body: (DesktopApplicationsTargetView) -> Result) -> Result
   {
     var target = DesktopApplicationsTargetView(
       process_id: identity.processID, start_time: identity.startTime,

@@ -124,11 +124,53 @@ static void check_application_discovery(void) {
     assert(visits == 1);
 }
 
+static void check_instance_identifier(void *context, DesktopApplicationsResourceText identifier) {
+    assert(identifier.data != NULL || identifier.length == 0);
+    ++*(unsigned *)context;
+}
+
+static void check_application_control(void) {
+    DesktopApplicationsTargetView invalid = {0, 0, 0, NULL};
+    assert(desktop_applications_macos_control(invalid, 1, 0) ==
+           DesktopApplicationsMacosControlStatus_InvalidProcessIdentifier);
+    assert(desktop_applications_macos_control(invalid, UINT32_MAX, 0) ==
+           DesktopApplicationsMacosControlStatus_InvalidInput);
+    DesktopApplicationsResourceIdentifier too_long = {0, {NULL, 8 * 1024 * 1024 + 1}};
+    invalid.identifier = &too_long;
+    assert(desktop_applications_macos_control(invalid, 1, 0) ==
+           DesktopApplicationsMacosControlStatus_InvalidProcessIdentifier);
+    invalid.process_id = 42;
+    invalid.terminated = 1;
+    assert(desktop_applications_macos_control(invalid, 1, 0) ==
+           DesktopApplicationsMacosControlStatus_ApplicationTerminated);
+    invalid.terminated = 0;
+    assert(desktop_applications_macos_control(invalid, 1, 0) ==
+           DesktopApplicationsMacosControlStatus_InvalidBundleIdentifier);
+
+    unsigned visits = 0;
+    assert(desktop_applications_macos_instance_capture(0) == NULL);
+    assert(desktop_applications_macos_instance_describe(NULL, &visits, check_instance_identifier) == 0);
+    assert(visits == 0);
+    assert(desktop_applications_macos_instance_is_current(NULL) == 0);
+    assert(desktop_applications_macos_instance_is_current_frontmost(NULL, NULL) == 0);
+    desktop_applications_macos_instance_destroy(NULL);
+
+    DesktopApplicationsMacosApplicationInstance *instance =
+        desktop_applications_macos_instance_capture(getpid());
+    if (instance != NULL) {
+        assert(desktop_applications_macos_instance_describe(instance, &visits,
+                                                            check_instance_identifier) == getpid());
+        assert(visits == 1);
+        desktop_applications_macos_instance_destroy(instance);
+    }
+}
+
 int main(void) {
     assert(desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION);
     check_target_identity();
     check_bundle_metadata();
     check_application_discovery();
+    check_application_control();
     unsigned visits = 0;
     desktop_applications_bundle_launch_plan(text("Example.APP"), &visits, check_launch_plan);
     assert(visits == 1);

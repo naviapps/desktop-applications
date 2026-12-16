@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 13 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 14 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -117,6 +117,12 @@ objects synchronously. Retain an object inside the visitor to keep using it
 after the call. `desktop_applications_macos_application_snapshot` visits recorded
 values for a supplied application. Copy its strings inside the visitor. Call
 workspace queries on the main thread with the workspace kept alive.
+
+The [macOS instance functions](crates/ffi/src/macos_instance.rs) return an owned
+record for rechecking a running process. Keep the record alive while rechecking
+or reading its metadata and destroy it once. The
+[control functions](crates/ffi/src/macos_control.rs) run on the main thread and
+use the retained application from the validation step to request the effect.
 
 Keep an independent resource-cache owner alive for all its queries;
 destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a

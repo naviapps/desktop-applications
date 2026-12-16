@@ -67,7 +67,12 @@ func run() async throws {
         && !manager.runningApplications(bundleIdentifier: bundle).isEmpty
     }
     let snapshot = manager.runningApplications(bundleIdentifier: bundle)[0]
-    let owned = NSRunningApplication(processIdentifier: snapshot.processIdentifier)!
+    guard let owned = NSRunningApplication(processIdentifier: snapshot.processIdentifier),
+      owned.bundleIdentifier == bundle,
+      owned.bundleURL?.standardizedFileURL == target.standardizedFileURL
+    else {
+      throw AcceptanceError.failed("Expected the fixture-owned running application")
+    }
     defer { if !owned.isTerminated { _ = owned.forceTerminate() } }
     try require(snapshot.identity.startTime != 0, "Native creation metadata unavailable")
     let instance = await Task.detached {
@@ -85,6 +90,10 @@ func run() async throws {
       manager.terminateApplication(stale) == .failed(.processIdentityMismatch),
       "Stale target accepted")
     try require(!owned.isTerminated, "Stale operation changed the owned process")
+    try await wait(message: "Fixture did not become visible before hiding") { !owned.isHidden }
+    try require(
+      manager.hideApplication(snapshot) == .requestAccepted, "Owned hide request rejected")
+    try await wait(message: "Owned application did not become hidden") { owned.isHidden }
     _ = manager.activateApplication(snapshot)
     let requested = manager.terminateApplication(snapshot)
     if mode == "accept" {
@@ -116,7 +125,7 @@ func run() async throws {
     }
   }
   print(
-    "Native macOS launch, lifecycle events, process identity, graceful refusal and owned termination passed."
+    "Native macOS launch, lifecycle events, process identity, hide and owned termination passed."
   )
 }
 

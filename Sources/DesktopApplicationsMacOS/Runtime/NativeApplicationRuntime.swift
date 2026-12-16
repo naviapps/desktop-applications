@@ -17,24 +17,58 @@ enum NativeApplicationRuntime {
     case bundleDisplayNames = 1
   }
 
-  private static var isCompatible: Bool {
+  enum Control: UInt32 {
+    case activate = 0
+    case hide = 1
+    case terminate = 2
+    case forceTerminate = 3
+  }
+
+  static var isCompatible: Bool {
     desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION
   }
 
-  static func currentApplication() -> NSRunningApplication? {
-    readObjects { desktop_applications_macos_current_application($0, $1) }
-      .first as? NSRunningApplication
+  @MainActor
+  static func activateCurrentApplication(options: NSApplication.ActivationOptions)
+    -> ApplicationRequestResult<ApplicationOperationError>
+  {
+    guard isCompatible else { return .failed(.applicationNotFound) }
+    return requestResult(
+      desktop_applications_macos_activate_current(Int(bitPattern: options.rawValue)))
   }
 
-  static func runningApplication(processIdentifier: pid_t) -> NSRunningApplication? {
-    readObjects { desktop_applications_macos_running_application(processIdentifier, $0, $1) }
-      .first as? NSRunningApplication
+  @MainActor
+  static func control(
+    _ target: ApplicationSnapshot, operation: Control, options: NSApplication.ActivationOptions
+  ) -> ApplicationRequestResult<ApplicationOperationError> {
+    guard isCompatible else { return .failed(.processIdentityUnavailable) }
+    return target.withNativeTarget {
+      requestResult(
+        desktop_applications_macos_control(
+          $0, operation.rawValue, Int(bitPattern: options.rawValue)))
+    }
   }
 
-  static func frontmostApplication(in workspace: NSWorkspace) -> NSRunningApplication? {
-    withObject(workspace) { workspace in
-      readObjects { desktop_applications_macos_frontmost_application(workspace, $0, $1) }
-        .first as? NSRunningApplication
+  private static func requestResult(_ status: DesktopApplicationsMacosControlStatus)
+    -> ApplicationRequestResult<ApplicationOperationError>
+  {
+    switch status {
+    case DesktopApplicationsMacosControlStatus_Accepted: .requestAccepted
+    case DesktopApplicationsMacosControlStatus_InvalidProcessIdentifier:
+      .failed(.invalidProcessIdentifier)
+    case DesktopApplicationsMacosControlStatus_InvalidBundleIdentifier:
+      .failed(.invalidBundleIdentifier)
+    case DesktopApplicationsMacosControlStatus_ApplicationNotFound: .failed(.applicationNotFound)
+    case DesktopApplicationsMacosControlStatus_ApplicationTerminated:
+      .failed(.applicationTerminated)
+    case DesktopApplicationsMacosControlStatus_ApplicationBundleIdentifierUnavailable:
+      .failed(.applicationBundleIdentifierUnavailable)
+    case DesktopApplicationsMacosControlStatus_ApplicationBundleIdentifierMismatch:
+      .failed(.applicationBundleIdentifierMismatch)
+    case DesktopApplicationsMacosControlStatus_RequestRejected: .failed(.requestRejected)
+    case DesktopApplicationsMacosControlStatus_ProcessIdentityMismatch:
+      .failed(.processIdentityMismatch)
+    default: .failed(.processIdentityUnavailable)
     }
   }
 
@@ -54,11 +88,6 @@ enum NativeApplicationRuntime {
         desktop_applications_macos_installed_application_urls(workspace, $0, $1, $2)
       }.compactMap { ($0 as? NSURL).map { $0 as URL } }
     }
-  }
-
-  static func startTime(for application: NSRunningApplication) -> UInt64 {
-    guard isCompatible else { return 0 }
-    return withObject(application) { desktop_applications_macos_application_start_time($0) }
   }
 
   static func snapshot(for application: NSRunningApplication) -> ApplicationSnapshot? {
@@ -122,7 +151,7 @@ enum NativeApplicationRuntime {
     return snapshots
   }
 
-  private static func withObject<Value>(
+  static func withObject<Value>(
     _ object: AnyObject, _ body: (UnsafeRawPointer) -> Value
   ) -> Value {
     withExtendedLifetime(object) {
@@ -167,7 +196,7 @@ enum NativeApplicationRuntime {
     }
   }
 
-  private static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
+  static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
     guard let data = text.data else { return nil }
     return String(decoding: UnsafeBufferPointer(start: data, count: text.length), as: UTF8.self)
   }

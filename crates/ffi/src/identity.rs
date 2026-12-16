@@ -83,14 +83,19 @@ pub struct TargetView {
 impl TargetView {
     /// # Safety
     /// A nonnull identifier must be readable while borrowed.
-    unsafe fn identifier(&self) -> Result<Option<&ResourceIdentifier>, ValidationStatus> {
+    pub(super) unsafe fn identifier(
+        &self,
+    ) -> Result<Option<&ResourceIdentifier>, ValidationStatus> {
         if !self.identifier.is_aligned() {
             return Err(ValidationStatus::InvalidInput);
         }
         Ok(unsafe { self.identifier.as_ref() })
     }
 
-    fn target<'a>(&self, identifier: Option<(IdentifierKind, &'a str)>) -> ApplicationTarget<'a> {
+    pub(super) fn target<'a>(
+        &self,
+        identifier: Option<(IdentifierKind, &'a str)>,
+    ) -> ApplicationTarget<'a> {
         ApplicationTarget {
             identity: ProcessIdentity {
                 process_id: self.process_id,
