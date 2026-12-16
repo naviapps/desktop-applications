@@ -56,6 +56,57 @@ removes the cancellation data root. Each Target exits if its Host dies or its
 bounded lifetime expires. The existing Python runner removes the staged app and
 outer temporary work root.
 
+## Run with VM Runner
+
+Use [VM Runner local verification](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
+with an owned Tart profile and an available execution lease. The profile needs a
+logged-in GUI user, full Xcode and Python 3. The guest can run offline with a
+framework produced and verified on the host.
+
+Use a clean SDK checkout at the revision under test. If it needs a framework,
+run `mise run prepare-native` first. The following command verifies a prepared
+framework with the producer pinned in [`sdk-tooling.toml`](../../../sdk-tooling.toml).
+Set `sdk` to the checkout's absolute path and `framework_archive` to an absolute
+path outside it. TAR preserves the framework's internal symlinks. VM Runner's
+ordinary source capture excludes the ignored `Artifacts/` directory.
+
+```sh
+set -e
+cd "$sdk"
+MISE_SKILLS_AUTO_SYNC=false mise run sdk-tooling -- xcframework --verify
+COPYFILE_DISABLE=1 /usr/bin/tar -cf "$framework_archive" \
+  Artifacts/CDesktopApplications.xcframework Artifacts/native-build.json
+framework_sha256=$(/usr/bin/shasum -a 256 "$framework_archive" | /usr/bin/cut -d ' ' -f 1)
+python3 -B -m vm_runner.workspace_snapshot "$sdk"
+```
+
+Check that the snapshot reports the requested commit and `dirty: false`, then use
+its `snapshotSha256` as `snapshot_sha256`. Set `config` to the reviewed VM Runner
+configuration and `results` to a directory outside the SDK and controller state.
+VM Runner checks the snapshot before acquiring the lease and records the
+framework archive's SHA-256 as command input.
+
+```sh
+vm-runner --config "$config" verify-workspace macos-26 \
+  --workspace "$sdk" --results "$results" \
+  --expect-snapshot-sha256 "$snapshot_sha256" \
+  --guest-offline --guest-stdin "$framework_archive" \
+  -- /bin/sh -ec '
+    archive=$(/usr/bin/mktemp)
+    /bin/cat > "$archive"
+    printf "%s  %s\n" "$1" "$archive" | /usr/bin/shasum -a 256 -c -
+    /usr/bin/tar -xf "$archive"
+    /bin/rm -f "$archive"
+    /bin/cp Artifacts/native-build.json "$VM_RUNNER_ARTIFACTS_DIR/"
+    /usr/bin/sw_vers -productVersion
+    DESKTOP_APPLICATIONS_ACCEPTANCE_CASE=opening-cancellation \
+      /usr/bin/python3 -B fixtures/acceptance/macos/acceptance.py
+  ' sdk-acceptance "$framework_sha256"
+```
+
+Keep the finished `lease.json`, `vm.log` and retained framework receipt as
+evidence of the captured inputs, native result and cleanup.
+
 ## Lifecycle acceptance
 
 The default run opens the owned Target by URL in accepting mode and by its bundle
