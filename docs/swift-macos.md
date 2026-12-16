@@ -14,6 +14,10 @@ To activate the host itself, use `activateCurrentApplication()`. The result
 reports whether AppKit accepted the request. The system and target app determine
 the resulting foreground activation, termination and document saving.
 
+Use `frontmostApplicationBundleIdentifier()` when only the bundle identifier is
+needed. It checks for a live process and returns the recorded spelling without
+loading the display name or launch token.
+
 Use `RunningApplicationInstance.capture(processIdentifier:)` when another native
 resource is associated with a process and the host needs to recheck the same
 launched instance before using that resource. `capture` and `isCurrent()` can run

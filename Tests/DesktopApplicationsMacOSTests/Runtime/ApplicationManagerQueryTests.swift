@@ -211,10 +211,27 @@ final class ApplicationManagerQueryTests: XCTestCase {
     )
   }
 
+  func testRuntimeReadsOnlyTheFrontmostBundleIdentifierAfterCheckingLiveness() throws {
+    let identifier = " com.example.Cafe\u{301} "
+    let runtime = applicationRuntimeReturningFrontmostApplication(
+      BundleIdentifierOnlyApplication(bundleIdentifier: identifier))
+
+    let result = try XCTUnwrap(runtime.frontmostApplicationBundleIdentifier())
+    XCTAssertTrue(result.utf8.elementsEqual(identifier.utf8))
+  }
+
+  func testRuntimeReturnsNilWhenTheLiveFrontmostApplicationHasNoBundleIdentifier() {
+    let runtime = applicationRuntimeReturningFrontmostApplication(
+      BundleIdentifierOnlyApplication(bundleIdentifier: nil))
+
+    XCTAssertNil(runtime.frontmostApplicationBundleIdentifier())
+  }
+
   func testRuntimeReturnsNilForMissingFrontmostApplication() {
     let runtime = applicationRuntimeReturningFrontmostApplication(nil)
 
     XCTAssertNil(runtime.frontmostApplication())
+    XCTAssertNil(runtime.frontmostApplicationBundleIdentifier())
   }
 
   func testRuntimeReturnsNilForTerminatedFrontmostApplication() {
@@ -223,6 +240,7 @@ final class ApplicationManagerQueryTests: XCTestCase {
     )
 
     XCTAssertNil(runtime.frontmostApplication())
+    XCTAssertNil(runtime.frontmostApplicationBundleIdentifier())
   }
 
   func testRuntimeReturnsNilForInvalidFrontmostApplicationProcessIdentifier() {
@@ -231,6 +249,7 @@ final class ApplicationManagerQueryTests: XCTestCase {
     )
 
     XCTAssertNil(runtime.frontmostApplication())
+    XCTAssertNil(runtime.frontmostApplicationBundleIdentifier())
   }
 
   func testRuntimeReturnsNilForNegativeFrontmostApplicationProcessIdentifier() {
@@ -239,6 +258,7 @@ final class ApplicationManagerQueryTests: XCTestCase {
     )
 
     XCTAssertNil(runtime.frontmostApplication())
+    XCTAssertNil(runtime.frontmostApplicationBundleIdentifier())
   }
 
   func testRuntimeReturnsInstalledApplicationURL() {
@@ -270,4 +290,25 @@ final class ApplicationManagerQueryTests: XCTestCase {
 
   private static let bundleIdentifier = "com.example.app"
 
+}
+
+private struct BundleIdentifierOnlyApplication: ApplicationManagerRunningApplication {
+  let processIdentifier: pid_t = 123
+  let bundleIdentifier: String?
+  let isTerminated = false
+
+  var displayName: String? {
+    XCTFail("Reading the bundle identifier should skip the display name.")
+    return nil
+  }
+
+  var startTime: UInt64 {
+    XCTFail("Reading the bundle identifier should skip the launch token.")
+    return 0
+  }
+
+  func activate(options _: NSApplication.ActivationOptions) -> Bool { false }
+  func requestGracefulTermination() -> Bool { false }
+  func requestForcedTermination() -> Bool { false }
+  func requestHide() -> Bool { false }
 }

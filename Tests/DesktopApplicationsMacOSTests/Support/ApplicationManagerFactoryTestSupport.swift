@@ -153,7 +153,7 @@ func applicationRuntimeRejectingBundleIdentifierLookups(
 
 @MainActor
 func applicationRuntimeReturningFrontmostApplication(
-  _ application: FakeRuntimeRunningApplication?,
+  _ application: (any ApplicationManagerRunningApplication)?,
   file: StaticString = #filePath,
   line: UInt = #line
 ) -> ApplicationManager {

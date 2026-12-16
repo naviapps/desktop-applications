@@ -67,7 +67,12 @@ extension ApplicationManager {
 
   /// Returns the current frontmost application, if one is available.
   public func frontmostApplication() -> ApplicationSnapshot? {
-    dependencies.frontmostApplication(workspace).flatMap(Self.snapshot)
+    frontmostRunningApplication().map(ApplicationSnapshot.init(runningApplication:))
+  }
+
+  /// Returns the recorded bundle identifier of the current live frontmost application.
+  public func frontmostApplicationBundleIdentifier() -> String? {
+    frontmostRunningApplication()?.bundleIdentifier
   }
 
   /// Returns the installed application URL matching the bundle identifier.

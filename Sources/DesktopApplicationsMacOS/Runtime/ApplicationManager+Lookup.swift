@@ -22,6 +22,10 @@ extension ApplicationManager {
     Self.liveApplication(dependencies.currentApplication())
   }
 
+  func frontmostRunningApplication() -> (any ApplicationManagerRunningApplication)? {
+    try? Self.liveApplication(dependencies.frontmostApplication(workspace)).get()
+  }
+
   func runningApplication(
     matchingProcessIdentifier processIdentifier: pid_t
   ) -> RunningApplicationLookup {
