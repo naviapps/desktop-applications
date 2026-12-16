@@ -162,10 +162,13 @@ struct ApplicationResourcesDependencies {
   var installedInfo: (URL, Bool) -> ApplicationBundlePolicy.InstalledInfo = { _, _ in .init() }
 
   static func live(workspace: NSWorkspace) -> Self {
-    let manager = ApplicationManager(workspace: workspace)
-    return Self(
-      runningDisplayNames: { manager.runningDisplayNames(matchingBundleIdentifier: $0) },
-      installedApplicationURL: { manager.installedApplicationURL(matchingBundleIdentifier: $0) },
+    Self(
+      runningDisplayNames: {
+        NativeApplicationRuntime.names(.bundleDisplayNames, in: workspace, bundleIdentifier: $0)
+      },
+      installedApplicationURL: {
+        NativeApplicationRuntime.installedApplicationURL(in: workspace, bundleIdentifier: $0)
+      },
       displayName: { url, info in
         guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
         return info.displayName ?? url.deletingPathExtension().lastPathComponent

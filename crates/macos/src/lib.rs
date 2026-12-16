@@ -97,7 +97,7 @@ fn regular_labels(applications: &[Retained<NSRunningApplication>]) -> Vec<Regula
 pub fn running_applications_with_bundle_identifier(
     bundle_identifier: &str,
 ) -> Vec<ApplicationSnapshot> {
-    matching_running_applications(bundle_identifier)
+    matching_running_applications(bundle_identifier, bundle_candidates)
         .iter()
         .filter_map(|application| live_snapshot(application))
         .collect()
@@ -108,9 +108,9 @@ pub fn running_display_names_with_bundle_identifier(
     bundle_identifier: &str,
 ) -> Vec<Option<String>> {
     autoreleasepool(|_| {
-        matching_running_applications(bundle_identifier)
+        matching_running_applications(bundle_identifier, bundle_candidates)
             .iter()
-            .map(|application| application.localizedName().as_deref().map(copy_string))
+            .map(|application| recorded_display_name(application))
             .collect()
     })
 }
@@ -209,7 +209,7 @@ pub fn snapshot(application: &NSRunningApplication) -> ApplicationSnapshot {
                     kind: IdentifierKind::Bundle,
                     value: copy_string(identifier),
                 });
-        let display_name = application.localizedName().as_deref().map(copy_string);
+        let display_name = recorded_display_name(application);
         let terminated = application.isTerminated();
         ApplicationSnapshot {
             identity: ProcessIdentity {
@@ -264,12 +264,15 @@ fn bundle_candidates(identifier: &NSString) -> Vec<Retained<NSRunningApplication
     NSRunningApplication::runningApplicationsWithBundleIdentifier(identifier).to_vec()
 }
 
-fn matching_running_applications(bundle_identifier: &str) -> Vec<Retained<NSRunningApplication>> {
+fn matching_running_applications(
+    bundle_identifier: &str,
+    lookup: impl FnOnce(&NSString) -> Vec<Retained<NSRunningApplication>>,
+) -> Vec<Retained<NSRunningApplication>> {
     autoreleasepool(|_| {
         let Some(identifier) = normalized_bundle_identifier(bundle_identifier) else {
             return Vec::new();
         };
-        let mut applications = bundle_candidates(&identifier);
+        let mut applications = lookup(&identifier);
         applications.retain(|application| {
             is_live(application)
                 && application
@@ -278,6 +281,10 @@ fn matching_running_applications(bundle_identifier: &str) -> Vec<Retained<NSRunn
         });
         applications
     })
+}
+
+fn recorded_display_name(application: &NSRunningApplication) -> Option<String> {
+    application.localizedName().as_deref().map(copy_string)
 }
 
 fn bundle_identifier_matches(actual: &NSString, expected: &NSString) -> bool {

@@ -1,3 +1,5 @@
+use objc2::{AnyThread, DefinedClass, define_class, msg_send};
+
 use super::*;
 
 #[test]
@@ -15,10 +17,59 @@ fn bundle_lookup_trims_input_and_compares_canonical_spelling() {
                 &input
             ));
         }
-        for invalid in ["", "\t\n", "com.example.\0app", "com.example.\napp"] {
-            assert!(normalized_bundle_identifier(invalid).is_none());
-        }
     });
+}
+
+#[test]
+fn bundle_lookup_preserves_live_candidates_and_recorded_names_in_order() {
+    let identifier = "com.example.café";
+    let matching = Some(identifier);
+    let alternate_spelling = "com.example.cafe\u{301}";
+    let localized_name = "  Localized 名  ";
+    let applications = matching_running_applications("\tcom.example.café \n", |query| {
+        assert_eq!(copy_string(query), identifier);
+        vec![
+            application(0, matching, Some("Zero PID"), false),
+            application(55, matching, None, false),
+            application(-1, matching, Some("Negative PID"), false),
+            application(39, matching, Some(""), false),
+            application(41, matching, Some("Terminated"), true),
+            application(27, None, Some("Missing Identifier"), false),
+            application(67, Some("com.example.Café"), Some("Different Case"), false),
+            application(13, matching, Some(" \n"), false),
+            application(24, Some(alternate_spelling), Some(localized_name), false),
+        ]
+    });
+    let pids: Vec<_> = applications
+        .iter()
+        .map(|application| application.processIdentifier())
+        .collect();
+    assert_eq!(pids, [55, 39, 13, 24]);
+
+    let names: Vec<_> = applications
+        .iter()
+        .map(|application| recorded_display_name(application))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            None,
+            Some("".into()),
+            Some(" \n".into()),
+            Some(localized_name.into())
+        ]
+    );
+}
+
+#[test]
+fn invalid_bundle_queries_do_not_lookup_candidates() {
+    for invalid in ["", "\t\n", "com.example.\0app", "com.example.\napp"] {
+        let applications = matching_running_applications(invalid, |_| {
+            panic!("invalid bundle identifier reached AppKit")
+        });
+        assert!(applications.is_empty());
+    }
+    assert!(matching_running_applications("com.example.missing", |_| Vec::new()).is_empty());
 }
 
 #[test]
@@ -70,5 +121,60 @@ fn current_and_pid_queries_agree_with_appkit() {
         assert_eq!(running_application(pid), expected);
         assert!(running_application(0).is_none());
         assert!(running_application(-1).is_none());
+        assert!(running_application(i32::MAX).is_none());
     });
+}
+
+struct ApplicationFixtureData {
+    process_identifier: i32,
+    bundle_identifier: Option<&'static str>,
+    localized_name: Option<&'static str>,
+    terminated: bool,
+}
+
+define_class!(
+    // SAFETY: The fixture uses the superclass initializer and matches the inherited selectors.
+    #[unsafe(super(NSRunningApplication))]
+    #[name = "NAVDesktopApplicationsQueryFixture"]
+    #[ivars = ApplicationFixtureData]
+    struct ApplicationFixture;
+
+    impl ApplicationFixture {
+        #[unsafe(method(processIdentifier))]
+        fn process_identifier(&self) -> i32 {
+            self.ivars().process_identifier
+        }
+
+        #[unsafe(method(isTerminated))]
+        fn is_terminated(&self) -> bool {
+            self.ivars().terminated
+        }
+
+        #[unsafe(method_id(bundleIdentifier))]
+        fn bundle_identifier(&self) -> Option<Retained<NSString>> {
+            self.ivars().bundle_identifier.map(NSString::from_str)
+        }
+
+        #[unsafe(method_id(localizedName))]
+        fn localized_name(&self) -> Option<Retained<NSString>> {
+            self.ivars().localized_name.map(NSString::from_str)
+        }
+    }
+);
+
+fn application(
+    process_identifier: i32,
+    bundle_identifier: Option<&'static str>,
+    localized_name: Option<&'static str>,
+    terminated: bool,
+) -> Retained<NSRunningApplication> {
+    let fixture = ApplicationFixture::alloc().set_ivars(ApplicationFixtureData {
+        process_identifier,
+        bundle_identifier,
+        localized_name,
+        terminated,
+    });
+    // SAFETY: This calls the superclass's supported initializer on the allocated instance.
+    let application: Retained<ApplicationFixture> = unsafe { msg_send![super(fixture), init] };
+    Retained::into_super(application)
 }

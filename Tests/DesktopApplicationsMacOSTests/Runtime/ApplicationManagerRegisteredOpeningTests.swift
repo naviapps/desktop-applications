@@ -9,8 +9,7 @@ final class ApplicationManagerRegisteredOpeningTests: XCTestCase {
   func testRegisteredOpeningPassesTheCallerConfigurationToDispatch() async throws {
     let identifier = "com.example.app"
     let application = try temporaryApplicationBundleURL(bundleIdentifier: identifier)
-    let workspace = OpeningRegistrationWorkspace(
-      bundleIdentifier: identifier, application: application)
+    let workspace = RegistrationWorkspace(bundleIdentifier: identifier, preferred: application)
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = false
     configuration.allowsRunningApplicationSubstitution = false
@@ -39,8 +38,7 @@ final class ApplicationManagerRegisteredOpeningTests: XCTestCase {
   }
 
   func testRegisteredOpeningReportsMissingRegistration() async throws {
-    let workspace = OpeningRegistrationWorkspace(
-      bundleIdentifier: "com.example.app", application: nil)
+    let workspace = RegistrationWorkspace(bundleIdentifier: "com.example.app", preferred: nil)
     let manager = ApplicationManager(
       workspace: workspace,
       dependencies: ApplicationManagerDependencies(
@@ -51,24 +49,5 @@ final class ApplicationManagerRegisteredOpeningTests: XCTestCase {
     let result = try await manager.openRegisteredApplication(
       bundleIdentifier: "com.example.app", configuration: .init())
     XCTAssertEqual(result, .failed(.installedApplicationNotFound))
-  }
-}
-
-private final class OpeningRegistrationWorkspace: NSWorkspace, @unchecked Sendable {
-  let bundleIdentifier: String
-  let application: URL?
-
-  init(bundleIdentifier: String, application: URL?) {
-    self.bundleIdentifier = bundleIdentifier
-    self.application = application
-    super.init()
-  }
-
-  override func urlForApplication(withBundleIdentifier bundleIdentifier: String) -> URL? {
-    bundleIdentifier == self.bundleIdentifier ? application : nil
-  }
-
-  override func urlsForApplications(withBundleIdentifier _: String) -> [URL] {
-    []
   }
 }

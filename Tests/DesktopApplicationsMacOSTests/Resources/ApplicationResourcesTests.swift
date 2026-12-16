@@ -123,18 +123,16 @@ final class ApplicationResourcesTests: XCTestCase {
   func testRemovedInstallationReturnsNoResourcesAndReinstallationIsReadFresh() throws {
     let root = try temporaryFixtureDirectory()
     let application = root.appendingPathComponent("Fixture.app")
-    let identifier = "com.example.resources.fixture"
+    let identifier = "com.example.resources.fixture.\(UUID().uuidString)"
     func install(_ name: String) throws {
       try writeApplicationFixtureInfo(
         ["CFBundleDisplayName": name], bundleIdentifier: identifier,
         to: application.appendingPathComponent("Contents/Info.plist"))
     }
     try install("Installed Copy")
-    var dependencies = ApplicationResourcesDependencies.live(workspace: .shared)
-    dependencies.runningDisplayNames = { _ in [] }
     // Keep a stale registry location after removal without registering a fixture app.
-    dependencies.installedApplicationURL = { _ in application }
-    let resources = ApplicationResources(dependencies: dependencies)
+    let workspace = RegistrationWorkspace(bundleIdentifier: identifier, preferred: application)
+    let resources = ApplicationResources(workspace: workspace)
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Installed Copy")
     XCTAssertNotNil(resources.icon(forBundleIdentifier: identifier))
 
@@ -145,6 +143,7 @@ final class ApplicationResourcesTests: XCTestCase {
     try install("Reinstalled Copy")
     XCTAssertEqual(resources.displayName(forBundleIdentifier: identifier), "Reinstalled Copy")
     XCTAssertNotNil(resources.icon(forBundleIdentifier: identifier))
+    XCTAssertEqual(workspace.lookedUpBundleIdentifiers, Array(repeating: identifier, count: 6))
   }
 
   func testInstalledResourcesRejectReplacedBundleAndRecoverOriginalIdentifier() throws {

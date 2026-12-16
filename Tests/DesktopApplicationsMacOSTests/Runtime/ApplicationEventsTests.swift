@@ -12,22 +12,37 @@ final class ApplicationEventsTests: XCTestCase {
     removed.expectedFulfillmentCount = lifecycles.count
     removed.assertForOverFulfill = true
     let center = TestApplicationEventNotificationCenter(observerRemoved: { removed.fulfill() })
-    let application = NSRunningApplication.current
-    let snapshot = ApplicationSnapshot(runningApplication: application)
+    let snapshot = ApplicationSnapshot(
+      processIdentifier: 123, bundleIdentifier: " com.example.Cafe\u{301} ",
+      displayName: "Recorded 名",
+      startTime: 4_250_000)
+    let terminatedSnapshot = ApplicationSnapshot(
+      identity: snapshot.identity, identifier: snapshot.identifier,
+      displayName: snapshot.displayName,
+      isTerminated: true)
+    let application = FixtureApplication(snapshot)
+    let terminatedApplication = FixtureApplication(terminatedSnapshot)
     let stream = applicationRuntime(notificationCenter: center).events()
     XCTAssertEqual(center.observerCount, lifecycles.count)
 
     for lifecycle in lifecycles {
       center.post(
         name: lifecycle.notificationName, object: nil,
-        userInfo: [NSWorkspace.applicationUserInfoKey: application])
+        userInfo: [
+          NSWorkspace.applicationUserInfoKey: lifecycle == .terminated
+            ? terminatedApplication : application
+        ])
     }
 
     let events = await bufferedValues(
       from: stream, count: lifecycles.count, description: "All lifecycles",
       removedObservers: [removed])
     XCTAssertEqual(
-      events, lifecycles.map { ApplicationEvent(lifecycle: $0, application: snapshot) })
+      events,
+      lifecycles.map {
+        ApplicationEvent(
+          lifecycle: $0, application: $0 == .terminated ? terminatedSnapshot : snapshot)
+      })
     XCTAssertEqual(center.observerCount, 0)
   }
 

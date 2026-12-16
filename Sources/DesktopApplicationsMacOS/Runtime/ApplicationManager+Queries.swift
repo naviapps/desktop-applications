@@ -11,7 +11,6 @@ extension ApplicationManager {
   public func runningApplications(activationPolicy: NSApplication.ActivationPolicy? = nil)
     -> [ApplicationSnapshot]
   {
-    guard dependencies.usesNativeQueries else { return [] }
     if let activationPolicy {
       return NativeApplicationRuntime.snapshots(
         .workspaceWithActivationPolicy, in: workspace, argument: activationPolicy.rawValue)
@@ -21,10 +20,8 @@ extension ApplicationManager {
 
   /// Returns all registered installations for an application identifier.
   public func installedApplicationURLs(bundleIdentifier: String) -> [URL] {
-    guard let value = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier) else {
-      return []
-    }
-    return dependencies.installedApplicationURLs(workspace, value)
+    NativeApplicationRuntime.installedApplicationURLs(
+      in: workspace, bundleIdentifier: bundleIdentifier)
   }
 
   /// Resolves an explicit app name within caller-selected application directories.
@@ -38,71 +35,34 @@ extension ApplicationManager {
 
   /// Returns a snapshot for the current application, if it is available.
   public func currentApplication() -> ApplicationSnapshot? {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.snapshots(.current, in: workspace).first
-    }
-    return dependencies.currentApplication().flatMap(Self.snapshot)
+    NativeApplicationRuntime.snapshots(.current, in: workspace).first
   }
 
   /// Returns a snapshot for a running process identifier.
   public func runningApplication(processIdentifier: pid_t) -> ApplicationSnapshot? {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.snapshots(
-        .process, in: workspace, argument: Int(processIdentifier)
-      ).first
-    }
-    return runningApplication(matchingProcessIdentifier: processIdentifier).flatMap(Self.snapshot)
+    NativeApplicationRuntime.snapshots(
+      .process, in: workspace, argument: Int(processIdentifier)
+    ).first
   }
 
   /// Returns running applications matching the bundle identifier.
   public func runningApplications(bundleIdentifier: String) -> [ApplicationSnapshot] {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.snapshots(
-        .bundle, in: workspace, bundleIdentifier: bundleIdentifier)
-    }
-    guard let bundleIdentifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
-    else {
-      return []
-    }
-    return
-      runningApplications(matchingBundleIdentifier: bundleIdentifier)
-      .compactMap(Self.snapshot)
-  }
-
-  func runningDisplayNames(matchingBundleIdentifier bundleIdentifier: String) -> [String?] {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.names(
-        .bundleDisplayNames, in: workspace, bundleIdentifier: bundleIdentifier)
-    }
-    return runningApplications(matchingBundleIdentifier: bundleIdentifier).map(\.displayName)
+    NativeApplicationRuntime.snapshots(.bundle, in: workspace, bundleIdentifier: bundleIdentifier)
   }
 
   /// Returns the current frontmost application, if one is available.
   public func frontmostApplication() -> ApplicationSnapshot? {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.snapshots(.frontmost, in: workspace).first
-    }
-    return frontmostRunningApplication().map(ApplicationSnapshot.init(runningApplication:))
+    NativeApplicationRuntime.snapshots(.frontmost, in: workspace).first
   }
 
   /// Returns the recorded bundle identifier of the current live frontmost application.
   public func frontmostApplicationBundleIdentifier() -> String? {
-    if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.names(.frontmostBundleIdentifier, in: workspace).first ?? nil
-    }
-    return frontmostRunningApplication()?.bundleIdentifier
+    NativeApplicationRuntime.names(.frontmostBundleIdentifier, in: workspace).first ?? nil
   }
 
   /// Returns the installed application URL matching the bundle identifier.
   public func installedApplicationURL(bundleIdentifier: String) -> URL? {
-    guard let bundleIdentifier = ApplicationBundleIdentifierInput.trimmedNonEmpty(bundleIdentifier)
-    else {
-      return nil
-    }
-    return installedApplicationURL(matchingBundleIdentifier: bundleIdentifier)
-  }
-
-  func installedApplicationURL(matchingBundleIdentifier bundleIdentifier: String) -> URL? {
-    dependencies.installedApplicationURL(workspace, bundleIdentifier)
+    NativeApplicationRuntime.installedApplicationURL(
+      in: workspace, bundleIdentifier: bundleIdentifier)
   }
 }
