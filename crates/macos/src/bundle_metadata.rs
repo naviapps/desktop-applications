@@ -24,7 +24,7 @@ use std::{
 };
 
 const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_NAME_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_NAME_BYTES: usize = 8 * 1024 * 1024;
 const IDENTIFIER_KEY: &str = "CFBundleIdentifier";
 const ICON_FILE_KEY: &str = "CFBundleIconFile";
 const DISPLAY_NAME_KEY: &str = "CFBundleDisplayName";
@@ -272,7 +272,7 @@ pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&str>) -> bo
     filesystem_path(url, &mut buffer).is_some_and(|path| can_open(path, expected_identifier))
 }
 
-fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
+pub(crate) fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
     // SAFETY: The supplied buffer is writable for the reported length.
     if !url.isFileURL()
         || !unsafe {

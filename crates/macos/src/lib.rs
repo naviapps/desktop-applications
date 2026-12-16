@@ -7,7 +7,8 @@ use desktop_applications::{
 };
 use objc2::rc::{Retained, autoreleasepool};
 pub use objc2_app_kit::{
-    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration,
+    NSApplicationActivationPolicy, NSImage, NSRunningApplication, NSWorkspace,
+    NSWorkspaceOpenConfiguration,
 };
 pub use objc2_foundation::{NSNotificationCenter, NSURL};
 use objc2_foundation::{NSRange, NSString};
@@ -18,6 +19,7 @@ mod control;
 mod events;
 mod instance;
 mod opening;
+mod resources;
 mod running_changes;
 #[cfg(test)]
 mod tests;
@@ -35,6 +37,7 @@ pub use opening::{
     DEFAULT_APPLICATION_SEARCH_DIRECTORIES, ResolvedApplicationOpening,
     installed_application_url_by_name, request_application_opening, resolve_application_opening,
 };
+pub use resources::ApplicationResources;
 pub use running_changes::RunningApplicationChanges;
 
 /// Returns the current application's snapshot if it has a live process.

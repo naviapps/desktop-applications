@@ -111,11 +111,12 @@ directories containing U+0000 are skipped before native path conversion.
 
 ## Display names and native icons
 
-Swift `ApplicationResources` provides running/installed display-name lookup and
-native `NSImage` icons. Rust selects the first usable recorded name from matching
-running applications in native order, skipping empty and whitespace-only names.
-The adapter reads the current registered installation when no running name is
-available.
+Swift `ApplicationResources` exposes the Rust macOS resource service on the
+main actor. The service uses the supplied `NSWorkspace` for registered
+installations, native `NSImage` icons and lifecycle observation. It selects the
+first usable recorded name from matching running applications in native order,
+skipping empty and whitespace-only names. It reads the current registered
+installation when no running name is available.
 `ApplicationBundleDisplayName.selectedInfo(at:)` reads the selected bundle URL
 directly, even when another running or registered copy shares its identifier.
 It returns the raw identifier, if present, and looks for `CFBundleDisplayName`,
@@ -133,8 +134,8 @@ location is read afresh. The Rust reader shared by launch validation and install
 resources reads property-list metadata and localized strings from regular files
 up to 4 MiB per file. Unavailable metadata falls back to the remaining name sources.
 
-The AppKit adapter resolves the registered URL on every lookup. Rust samples
-bundle, plist and localized-name file metadata. Installed resource lookup uses
+The native service resolves the registered URL on every installed lookup and
+samples bundle, plist and localized-name file metadata. Installed resource lookup uses
 `Contents/Info-macos.plist` when present and `Contents/Info.plist` otherwise.
 Icon lookups use one plist read for the declared icon path and identifier check.
 Installed name lookups select the name and validate the identifier from the same

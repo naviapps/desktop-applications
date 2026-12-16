@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 20 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 21 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -133,6 +133,11 @@ events synchronously from the supplied workspace. Copy snapshot strings during
 delivery. Resource observation uses the same token to deliver a recorded bundle
 identifier or a global change on the main queue from the supplied notification
 centers. Copy the identifier during delivery.
+[macOS resource lookups](crates/ffi/src/macos_resources.rs) use an owned resource
+handle for a supplied workspace. Create, query, invalidate and destroy it on the
+main thread. Copy the display name or retain the `NSImage` during the synchronous
+visitor callback. Destroy the handle once to remove its observers and release
+cached resources.
 [Running-application observation](crates/ffi/src/macos_running_changes.rs) signals
 membership and activation-policy invalidation. Subscribe before the first read.
 Use `desktop_applications_macos_visit_regular_application_labels` with the token
