@@ -90,10 +90,20 @@ func run() async throws {
       manager.terminateApplication(stale) == .failed(.processIdentityMismatch),
       "Stale target accepted")
     try require(!owned.isTerminated, "Stale operation changed the owned process")
-    try await wait(message: "Fixture did not become visible before hiding") { !owned.isHidden }
-    try require(
-      manager.hideApplication(snapshot) == .requestAccepted, "Owned hide request rejected")
-    try await wait(message: "Owned application did not become hidden") { owned.isHidden }
+    try await wait(message: "Fixture did not finish launching visibly before hiding") {
+      owned.isFinishedLaunching && !owned.isHidden
+    }
+    switch manager.hideApplication(snapshot) {
+    case .requestAccepted:
+      try await wait(message: "Owned application did not become hidden") { owned.isHidden }
+    case .failed(.requestRejected):
+      try require(!owned.isTerminated, "Owned application exited before the AppKit comparison")
+      try require(!owned.hide(), "AppKit accepted the hide request the SDK rejected")
+      try require(!owned.isHidden, "Rejected hide request changed the owned application")
+      print("AppKit also refused to hide the owned application.")
+    case .failed(let error):
+      throw AcceptanceError.failed("Owned hide request failed: \(error)")
+    }
     _ = manager.activateApplication(snapshot)
     let requested = manager.terminateApplication(snapshot)
     if mode == "accept" {

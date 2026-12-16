@@ -59,13 +59,13 @@ outer temporary work root.
 ## Lifecycle acceptance
 
 The default run also opens the owned Target in accepting and refusing modes,
-records launch and termination notifications, rejects a deliberately stale
-creation token, observes the application becoming hidden, and requests activation.
-A detached task captures and rechecks
-the instance by PID before and after termination. It verifies graceful termination in
-accepting mode, continued execution after a graceful refusal, then forced
-termination of the owned process. Foreground activation is subject to OS policy;
-the fixture does not claim that its activation request made the Target frontmost.
+records launch and termination notifications, and rejects a deliberately stale
+creation token. It checks that an accepted hide request makes the app hidden or
+that AppKit also refuses the request for the same visible app. It requests
+activation, whose foreground effect depends on OS policy. A detached task
+captures and rechecks the instance by PID before and after termination. The
+fixture verifies graceful termination in accepting mode, continued execution
+after a graceful refusal, and forced termination of the owned process.
 
 These native checks are separate from the deterministic Swift tests and package
 consumption checks in [development and validation](../../../README.md#development-and-validation).
