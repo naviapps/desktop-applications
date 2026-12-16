@@ -1,6 +1,5 @@
-import AppKit
+import CDesktopApplications
 import DesktopApplications
-import Foundation
 
 extension ApplicationManager {
   /// Subscribes synchronously to the requested application lifecycle events.
@@ -10,78 +9,60 @@ extension ApplicationManager {
     lifecycles: Set<ApplicationEvent.Lifecycle> = Set(ApplicationEvent.Lifecycle.allCases)
   ) -> AsyncStream<ApplicationEvent> {
     AsyncStream { continuation in
-      guard !lifecycles.isEmpty,
-        let center = dependencies.eventNotificationCenter(workspace)
-      else {
+      guard !lifecycles.isEmpty, NativeApplicationRuntime.isCompatible else {
         continuation.finish()
         return
       }
-
-      let tokens = lifecycles.map { lifecycle in
-        center.addObserver(
-          forName: Self.eventNotificationName(for: lifecycle),
-          object: nil,
-          queue: .main
-        ) { notification in
-          guard let snapshot = Self.applicationSnapshot(from: notification) else {
-            return
-          }
-          continuation.yield(ApplicationEvent(lifecycle: lifecycle, application: snapshot))
-        }
+      let mask = lifecycles.reduce(UInt32(0)) { $0 | $1.nativeBit }
+      let context = Unmanaged.passRetained(NativeObservationContext(continuation)).toOpaque()
+      let token = NativeApplicationRuntime.withObject(workspace) {
+        desktop_applications_macos_observe_events(
+          $0, mask, yieldApplicationEvent, context, NativeApplicationRuntime.releaseObserverContext)
       }
-      let observers = RuntimeEventObserverTokens(center: center, tokens: tokens)
-      continuation.onTermination = { _ in observers.cancel() }
-    }
-  }
-
-  nonisolated private static func applicationSnapshot(
-    from notification: Notification
-  ) -> ApplicationSnapshot? {
-    guard
-      let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
-        as? NSRunningApplication
-    else { return nil }
-    return ApplicationSnapshot(runningApplication: app)
-  }
-
-  nonisolated private static func eventNotificationName(
-    for lifecycle: ApplicationEvent.Lifecycle
-  ) -> Notification.Name {
-    switch lifecycle {
-    case .launched:
-      NSWorkspace.didLaunchApplicationNotification
-    case .terminated:
-      NSWorkspace.didTerminateApplicationNotification
-    case .activated:
-      NSWorkspace.didActivateApplicationNotification
-    case .deactivated:
-      NSWorkspace.didDeactivateApplicationNotification
+      guard let token else {
+        continuation.finish()
+        return
+      }
+      let subscription = NativeEventSubscription(token: token)
+      continuation.onTermination = { _ in
+        desktop_applications_macos_cancel_events(subscription.token)
+      }
     }
   }
 }
 
-private final class RuntimeEventObserverTokens: @unchecked Sendable {
-  private let center: NotificationCenter
-  private let lock = NSLock()
-  private var tokens: [NSObjectProtocol]
+private func yieldApplicationEvent(
+  _ context: UnsafeMutableRawPointer?, _ event: UInt32,
+  _ snapshot: UnsafePointer<DesktopApplicationsMacosSnapshotView>?
+) {
+  guard let context, let lifecycle = ApplicationEvent.Lifecycle(nativeBit: event), let snapshot
+  else { return }
+  let subscription = Unmanaged<NativeObservationContext<ApplicationEvent>>.fromOpaque(context)
+    .takeUnretainedValue()
+  subscription.continuation.yield(
+    ApplicationEvent(
+      lifecycle: lifecycle, application: NativeApplicationRuntime.copySnapshot(snapshot)))
+}
 
-  init(center: NotificationCenter, tokens: [NSObjectProtocol]) {
-    self.center = center
-    self.tokens = tokens
+extension ApplicationEvent.Lifecycle {
+  fileprivate init?(nativeBit: UInt32) {
+    guard let lifecycle = Self.allCases.first(where: { $0.nativeBit == nativeBit }) else {
+      return nil
+    }
+    self = lifecycle
   }
 
-  func cancel() {
-    lock.lock()
-    let tokens = self.tokens
-    self.tokens = []
-    lock.unlock()
-
-    for token in tokens {
-      center.removeObserver(token)
+  fileprivate var nativeBit: UInt32 {
+    switch self {
+    case .launched: UInt32(DESKTOP_APPLICATIONS_MACOS_EVENT_LAUNCHED)
+    case .terminated: UInt32(DESKTOP_APPLICATIONS_MACOS_EVENT_TERMINATED)
+    case .activated: UInt32(DESKTOP_APPLICATIONS_MACOS_EVENT_ACTIVATED)
+    case .deactivated: UInt32(DESKTOP_APPLICATIONS_MACOS_EVENT_DEACTIVATED)
     }
   }
+}
 
-  deinit {
-    cancel()
-  }
+// The native token is consumed once by AsyncStream and permits cancellation from any thread.
+private struct NativeEventSubscription: @unchecked Sendable {
+  let token: OpaquePointer
 }

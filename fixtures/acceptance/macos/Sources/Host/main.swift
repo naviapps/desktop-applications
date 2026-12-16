@@ -43,8 +43,11 @@ func run() async throws {
   if selection == "opening-cancellation" { return }
   let manager = ApplicationManager()
   defer {
-    for application in NSRunningApplication.runningApplications(withBundleIdentifier: bundle) {
-      if !application.isTerminated { _ = application.forceTerminate() }
+    for application in NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+    where !application.isTerminated
+      && application.bundleURL?.standardizedFileURL == target.standardizedFileURL
+    {
+      _ = application.forceTerminate()
     }
   }
   var events: [ApplicationEvent] = []
@@ -55,10 +58,27 @@ func run() async throws {
     }
   }
   defer { observation.cancel() }
+
+  var filteredEvents: [ApplicationEvent] = []
+  var filteredObservationFinished = false
+  let filteredStream = manager.events(lifecycles: [.terminated])
+  let filteredObservation = Task { @MainActor in
+    defer { filteredObservationFinished = true }
+    for await event in filteredStream where event.application.bundleIdentifier == bundle {
+      filteredEvents.append(event)
+    }
+  }
+  defer { filteredObservation.cancel() }
+  var cancelledEventCount = 0
+
   for mode in ["accept", "refuse"] {
     let receipt = work.appendingPathComponent(mode + ".json")
+    let policyCommand = work.appendingPathComponent("activation-policy")
     let configuration = NSWorkspace.OpenConfiguration()
-    configuration.arguments = [receipt.path, mode]
+    configuration.arguments = [
+      receipt.path, mode, String(ProcessInfo.processInfo.processIdentifier),
+    ]
+    if mode == "accept" { configuration.arguments.append(policyCommand.path) }
     configuration.createsNewApplicationInstance = true
     let launched = try await manager.openApplication(at: target, configuration: configuration)
     try require(launched == .requestAccepted, "Native launch was rejected")
@@ -105,6 +125,11 @@ func run() async throws {
       throw AcceptanceError.failed("Owned hide request failed: \(error)")
     }
     _ = manager.activateApplication(snapshot)
+    if mode == "accept" {
+      try await acceptRunningApplicationChanges(
+        manager: manager, owned: owned, snapshot: snapshot, command: policyCommand, receipt: receipt
+      )
+    }
     let requested = manager.terminateApplication(snapshot)
     if mode == "accept" {
       try require(requested == .requestAccepted, "Graceful termination request rejected")
@@ -132,6 +157,26 @@ func run() async throws {
           $0.application.processIdentifier == snapshot.processIdentifier
             && $0.lifecycle == .terminated
         }
+    }
+    if mode == "accept" {
+      func ownedLifecycles() -> [ApplicationEvent.Lifecycle] {
+        filteredEvents.filter { $0.application.processIdentifier == snapshot.processIdentifier }
+          .map(\.lifecycle)
+      }
+      try await wait(message: "Filtered observer did not receive the owned termination") {
+        ownedLifecycles().contains(.terminated)
+      }
+      try require(
+        ownedLifecycles() == [.terminated], "Filtered observer delivered another lifecycle")
+      filteredObservation.cancel()
+      try await wait(message: "Cancelled lifecycle observer did not finish") {
+        filteredObservationFinished
+      }
+      cancelledEventCount = filteredEvents.count
+    } else {
+      try require(
+        filteredEvents.count == cancelledEventCount,
+        "Cancelled lifecycle observer delivered events for the next target")
     }
   }
   print(

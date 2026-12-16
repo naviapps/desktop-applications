@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "=0.6.2", default-features = false, features = ["std"] }
 desktop-applications.workspace = true
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
@@ -20,7 +21,12 @@ objc2-foundation = { version = "=0.3.2", default-features = false, features = [
   "std",
   "NSArray",
   "NSDate",
+  "NSDictionary",
+  "NSKeyValueObserving",
+  "NSNotification",
+  "NSOperation",
   "NSRange",
   "NSString",
   "NSURL",
+  "block2",
 ] }

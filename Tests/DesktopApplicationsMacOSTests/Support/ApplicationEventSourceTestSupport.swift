@@ -37,11 +37,18 @@ final class TestApplicationEventNotificationCenter: NotificationCenter, @uncheck
 
 @MainActor
 func applicationRuntime(notificationCenter: NotificationCenter) -> ApplicationManager {
-  ApplicationManager(
-    dependencies: ApplicationManagerDependencies(
-      eventNotificationCenter: { _ in notificationCenter }
-    )
-  )
+  ApplicationManager(workspace: EventWorkspace(notificationCenter: notificationCenter))
+}
+
+private final class EventWorkspace: NSWorkspace, @unchecked Sendable {
+  private let center: NotificationCenter
+
+  init(notificationCenter: NotificationCenter) {
+    center = notificationCenter
+    super.init()
+  }
+
+  override var notificationCenter: NotificationCenter { center }
 }
 
 extension ApplicationEvent.Lifecycle {

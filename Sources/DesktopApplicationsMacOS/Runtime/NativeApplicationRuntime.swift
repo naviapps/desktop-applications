@@ -28,6 +28,10 @@ enum NativeApplicationRuntime {
     desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION
   }
 
+  static let releaseObserverContext: @convention(c) (UnsafeMutableRawPointer?) -> Void = {
+    if let context = $0 { Unmanaged<AnyObject>.fromOpaque(context).release() }
+  }
+
   @MainActor
   static func activateCurrentApplication(options: NSApplication.ActivationOptions)
     -> ApplicationRequestResult<ApplicationOperationError>
@@ -138,17 +142,23 @@ enum NativeApplicationRuntime {
     withUnsafeMutablePointer(to: &snapshots) { output in
       read(output) { context, view in
         guard let context, let view else { return }
-        let snapshot = view.pointee
         context.assumingMemoryBound(to: [ApplicationSnapshot].self).pointee.append(
-          ApplicationSnapshot(
-            processIdentifier: Int32(exactly: snapshot.process_id) ?? 0,
-            bundleIdentifier: NativeApplicationRuntime.copyText(snapshot.bundle_identifier),
-            displayName: NativeApplicationRuntime.copyText(snapshot.display_name),
-            isTerminated: snapshot.terminated != 0,
-            startTime: snapshot.start_time))
+          NativeApplicationRuntime.copySnapshot(view))
       }
     }
     return snapshots
+  }
+
+  static func copySnapshot(_ view: UnsafePointer<DesktopApplicationsMacosSnapshotView>)
+    -> ApplicationSnapshot
+  {
+    let snapshot = view.pointee
+    return ApplicationSnapshot(
+      processIdentifier: Int32(exactly: snapshot.process_id) ?? 0,
+      bundleIdentifier: copyText(snapshot.bundle_identifier),
+      displayName: copyText(snapshot.display_name),
+      isTerminated: snapshot.terminated != 0,
+      startTime: snapshot.start_time)
   }
 
   static func withObject<Value>(
@@ -199,5 +209,13 @@ enum NativeApplicationRuntime {
   static func copyText(_ text: DesktopApplicationsResourceText) -> String? {
     guard let data = text.data else { return nil }
     return String(decoding: UnsafeBufferPointer(start: data, count: text.length), as: UTF8.self)
+  }
+}
+
+final class NativeObservationContext<Element: Sendable>: Sendable {
+  let continuation: AsyncStream<Element>.Continuation
+
+  init(_ continuation: AsyncStream<Element>.Continuation) {
+    self.continuation = continuation
   }
 }

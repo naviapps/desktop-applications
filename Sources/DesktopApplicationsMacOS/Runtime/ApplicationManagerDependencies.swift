@@ -29,10 +29,6 @@ struct ApplicationManagerDependencies {
     ApplicationBundleResolver.pathIsDirectory
   private(set) var canOpenBundle: @MainActor @Sendable (URL, String?) -> Bool =
     ApplicationBundlePolicy.canOpenBundle(_:expectedIdentifier:)
-  private(set) var eventNotificationCenter:
-    @MainActor @Sendable (NSWorkspace) -> NotificationCenter? =
-      { _ in nil }
-
   static func live() -> Self {
     Self(
       usesNativeQueries: true,
@@ -48,8 +44,7 @@ struct ApplicationManagerDependencies {
         workspace.openApplication(at: url, configuration: configuration) { application, error in
           completion(application != nil && error == nil)
         }
-      },
-      eventNotificationCenter: { $0.notificationCenter }
+      }
     )
   }
 

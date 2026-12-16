@@ -17,12 +17,16 @@ private func watchOwner(_ owner: pid_t) {
 final class Delegate: NSObject, NSApplicationDelegate {
   let receipt: URL
   let refusesClose: Bool
+  let policyCommand: URL?
   var closeRequests = 0
   var window: NSWindow?
+  private var requestedPolicy: NSApplication.ActivationPolicy?
+  private var policyRequestAccepted = false
 
-  init(receipt: URL, refusesClose: Bool) {
+  init(receipt: URL, refusesClose: Bool, policyCommand: URL?) {
     self.receipt = receipt
     self.refusesClose = refusesClose
+    self.policyCommand = policyCommand
   }
 
   func applicationDidFinishLaunching(_: Notification) {
@@ -33,6 +37,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
     window.makeKeyAndOrderFront(nil)
     self.window = window
     record()
+    if let policyCommand {
+      watchPolicyCommands(at: policyCommand)
+    }
   }
 
   func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
@@ -45,15 +52,37 @@ final class Delegate: NSObject, NSApplicationDelegate {
     let data = try! JSONSerialization.data(withJSONObject: [
       "processId": ProcessInfo.processInfo.processIdentifier,
       "closeRequests": closeRequests, "refusesClose": refusesClose,
+      "activationPolicy": NSApplication.shared.activationPolicy().rawValue,
+      "requestedPolicy": requestedPolicy?.rawValue ?? -1,
+      "policyRequestAccepted": policyRequestAccepted,
     ])
     try! data.write(to: receipt, options: .atomic)
   }
+
+  private func watchPolicyCommands(at command: URL) {
+    Task { @MainActor in
+      while !Task.isCancelled {
+        if let value = try? String(contentsOf: command, encoding: .utf8),
+          let rawValue = Int(value),
+          let policy = NSApplication.ActivationPolicy(rawValue: rawValue),
+          policy == .accessory || policy == .regular,
+          policy != requestedPolicy
+        {
+          requestedPolicy = policy
+          policyRequestAccepted = NSApplication.shared.setActivationPolicy(policy)
+          record()
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+    }
+  }
 }
 
-guard [3, 4].contains(CommandLine.arguments.count) else {
-  fatalError("Expected an owned receipt and close mode, optionally the owner PID")
+guard (3...5).contains(CommandLine.arguments.count) else {
+  fatalError(
+    "Expected an owned receipt and close mode, optionally the owner PID and policy command")
 }
-if CommandLine.arguments.count == 4 {
+if CommandLine.arguments.count >= 4 {
   guard let owner = pid_t(CommandLine.arguments[3]), owner > 0 else {
     fatalError("Expected the owned Host PID")
   }
@@ -62,7 +91,9 @@ if CommandLine.arguments.count == 4 {
 let app = NSApplication.shared
 let delegate = Delegate(
   receipt: URL(fileURLWithPath: CommandLine.arguments[1]),
-  refusesClose: CommandLine.arguments[2] == "refuse")
+  refusesClose: CommandLine.arguments[2] == "refuse",
+  policyCommand: CommandLine.arguments.count == 5
+    ? URL(fileURLWithPath: CommandLine.arguments[4]) : nil)
 app.setActivationPolicy(.regular)
 app.delegate = delegate
 app.run()

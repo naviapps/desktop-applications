@@ -10,7 +10,13 @@ mod macos;
 #[cfg(target_os = "macos")]
 mod macos_control;
 #[cfg(target_os = "macos")]
+mod macos_events;
+#[cfg(target_os = "macos")]
 mod macos_instance;
+#[cfg(target_os = "macos")]
+mod macos_running_changes;
+#[cfg(target_os = "macos")]
+mod observer_context;
 mod resource_cache;
 pub use bundle::*;
 pub use identity::*;
@@ -19,7 +25,13 @@ pub use macos::*;
 #[cfg(target_os = "macos")]
 pub use macos_control::*;
 #[cfg(target_os = "macos")]
+pub use macos_events::*;
+#[cfg(target_os = "macos")]
 pub use macos_instance::*;
+#[cfg(target_os = "macos")]
+pub use macos_running_changes::*;
+#[cfg(target_os = "macos")]
+pub use observer_context::MacosObserverContextDestructor;
 pub use resource_cache::*;
 
 #[cfg(test)]
@@ -27,7 +39,7 @@ mod transport_tests;
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 
-pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 14u32;
+pub const DESKTOP_APPLICATIONS_ABI_VERSION: u32 = 15u32;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn desktop_applications_abi_version() -> u32 {

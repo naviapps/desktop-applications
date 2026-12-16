@@ -1,4 +1,4 @@
-//! AppKit application discovery, identity and control on macOS 26 and later.
+//! AppKit application discovery, identity, observation and control on macOS 26 and later.
 #![cfg(target_os = "macos")]
 
 use desktop_applications::{
@@ -11,7 +11,9 @@ use objc2_foundation::{NSRange, NSString};
 use std::ptr::NonNull;
 
 mod control;
+mod events;
 mod instance;
+mod running_changes;
 #[cfg(test)]
 mod tests;
 
@@ -19,7 +21,9 @@ pub use control::{
     ApplicationControl, ApplicationControlError, activate_current_application,
     control_running_application,
 };
+pub use events::{ApplicationEventSubscription, observe_application_events};
 pub use instance::RunningApplicationInstance;
+pub use running_changes::RunningApplicationChanges;
 
 /// Returns the current application's snapshot if it has a live process.
 pub fn current_application() -> Option<ApplicationSnapshot> {

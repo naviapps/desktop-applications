@@ -4,8 +4,8 @@ Application identity, discovery and lifecycle SDK with native Rust adapters for
 macOS and Windows, plus Swift and C interfaces on macOS.
 
 Rust owns identifier normalization, recorded process validation, macOS discovery,
-bundle lookup and display name policy, lifecycle reconciliation, and bounded
-resource-cache decisions. Native adapters own OS application resources and effects. Hosts own
+bundle lookup and display name policy, workspace observation, and bounded
+resource-cache decisions. Native Rust adapters own OS application resources and effects. Hosts own
 application selection, product policy, permission prompts, persistence and UI.
 Window control belongs to
 [WindowManagement](https://github.com/naviapps/window-management); URL, file,
@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 14 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 15 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -123,6 +123,13 @@ record for rechecking a running process. Keep the record alive while rechecking
 or reading its metadata and destroy it once. The
 [control functions](crates/ffi/src/macos_control.rs) run on the main thread and
 use the retained application from the validation step to request the effect.
+
+[Lifecycle observation](crates/ffi/src/macos_events.rs) registers the selected
+events synchronously from the supplied workspace. Copy snapshot strings during
+delivery. [Running-application observation](crates/ffi/src/macos_running_changes.rs)
+signals membership and activation-policy invalidation. Reconcile or cancel that
+subscription on the main thread, outside its callback. Cancel either token once.
+The native observer releases the caller's context after its final possible use.
 
 Keep an independent resource-cache owner alive for all its queries;
 destroy it only with exclusive ownership and no concurrent/live queries. Resolve receives borrowed UTF-8 views and returns a

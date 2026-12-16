@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import XCTest
 
 @testable import DesktopApplicationsMacOS
@@ -13,12 +14,11 @@ final class RunningApplicationChangesTests: XCTestCase {
     let demoted = expectation(description: "The same application returned to accessory")
     let removed = expectation(description: "Application was removed from the workspace")
     var policies: [NSApplication.ActivationPolicy?] = []
-    let changes = ApplicationManager.runningApplicationChanges(
-      in: workspace, membership: \.applications, policy: \.policy)
+    let changes = ApplicationManager(workspace: workspace).runningApplicationChanges()
     let consumer = Task { @MainActor in
       for await _ in changes {
-        let application = workspace.applications.first
-        policies.append(application?.policy)
+        let application = workspace.runningApplications.first
+        policies.append(application?.activationPolicy)
         if let application { XCTAssertTrue(application === app) }
         switch policies {
         case [.accessory]: added.fulfill()
@@ -31,13 +31,13 @@ final class RunningApplicationChangesTests: XCTestCase {
     }
     defer { consumer.cancel() }
 
-    workspace.applications = [app]
+    workspace.setRunningApplications([app])
     await fulfillment(of: [added], timeout: 2)
-    app.policy = .regular
+    await Task.detached { app.setPolicy(.regular) }.value
     await fulfillment(of: [promoted], timeout: 2)
-    app.policy = .accessory
+    app.setPolicy(.accessory)
     await fulfillment(of: [demoted], timeout: 2)
-    workspace.applications = []
+    workspace.setRunningApplications([])
     await fulfillment(of: [removed], timeout: 2)
     consumer.cancel()
     await consumer.value
@@ -48,12 +48,11 @@ final class RunningApplicationChangesTests: XCTestCase {
     var workspace: WorkspaceFixture? = WorkspaceFixture()
     weak let observedWorkspace = workspace
     let subscribed = expectation(description: "Workspace stream yielded its first change")
-    let changes = ApplicationManager.runningApplicationChanges(
-      in: workspace!, membership: \.applications, policy: \.policy)
+    let changes = ApplicationManager(workspace: workspace!).runningApplicationChanges()
     let consumer = Task { @MainActor in
       for await _ in changes { subscribed.fulfill() }
     }
-    workspace?.applications = [RunningApplicationFixture()]
+    workspace?.setRunningApplications([RunningApplicationFixture()])
     await fulfillment(of: [subscribed], timeout: 2)
     workspace = nil
     consumer.cancel()
@@ -63,10 +62,26 @@ final class RunningApplicationChangesTests: XCTestCase {
   }
 }
 
-private final class WorkspaceFixture: NSObject {
-  @objc dynamic var applications: [RunningApplicationFixture] = []
+private final class WorkspaceFixture: NSWorkspace, @unchecked Sendable {
+  private let applications = Mutex([NSRunningApplication]())
+
+  override var runningApplications: [NSRunningApplication] { applications.withLock { $0 } }
+
+  func setRunningApplications(_ newValue: [NSRunningApplication]) {
+    willChangeValue(forKey: "runningApplications")
+    applications.withLock { $0 = newValue }
+    didChangeValue(forKey: "runningApplications")
+  }
 }
 
-private final class RunningApplicationFixture: NSObject {
-  @objc dynamic var policy: NSApplication.ActivationPolicy = .accessory
+private final class RunningApplicationFixture: NSRunningApplication, @unchecked Sendable {
+  private let policy = Mutex(NSApplication.ActivationPolicy.accessory)
+
+  override var activationPolicy: NSApplication.ActivationPolicy { policy.withLock { $0 } }
+
+  func setPolicy(_ newValue: NSApplication.ActivationPolicy) {
+    willChangeValue(forKey: "activationPolicy")
+    policy.withLock { $0 = newValue }
+    didChangeValue(forKey: "activationPolicy")
+  }
 }

@@ -1,5 +1,4 @@
-import AppKit
-import Foundation
+import CDesktopApplications
 
 extension ApplicationManager {
   /// Subscribes before returning to changes in workspace membership or activation policy.
@@ -8,53 +7,47 @@ extension ApplicationManager {
   /// `runningApplications(activationPolicy:)` using the caller's filter. Cancel the
   /// consuming task to end observation.
   public func runningApplicationChanges() -> AsyncStream<Void> {
-    Self.runningApplicationChanges(
-      in: workspace, membership: \.runningApplications, policy: \.activationPolicy)
-  }
-
-  static func runningApplicationChanges<Workspace: NSObject, Application: NSObject>(
-    in workspace: Workspace,
-    membership: KeyPath<Workspace, [Application]>,
-    policy: KeyPath<Application, NSApplication.ActivationPolicy>
-  ) -> AsyncStream<Void> {
-    let (invalidations, invalidate) = AsyncStream<Void>.makeStream(
-      bufferingPolicy: .bufferingNewest(1))
     let (changes, continuation) = AsyncStream<Void>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
-    var observations: [Application: NSKeyValueObservation] = [:]
-
-    @MainActor func reconcile() {
-      // AppKit can return another reference to the same process. PIDs may be reused.
-      let current = Set(workspace[keyPath: membership])
-      for application in observations.keys where !current.contains(application) {
-        observations.removeValue(forKey: application)?.invalidate()
-      }
-      for application in current where observations[application] == nil {
-        observations[application] = application.observe(policy) { @Sendable _, _ in
-          invalidate.yield(())
-        }
-      }
+    guard NativeApplicationRuntime.isCompatible else {
+      continuation.finish()
+      return changes
     }
 
-    let membershipObservation = workspace.observe(membership) { @Sendable _, _ in
-      invalidate.yield(())
+    let (invalidations, invalidate) = AsyncStream<Void>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    let context = Unmanaged.passRetained(NativeObservationContext(invalidate)).toOpaque()
+    let token = NativeApplicationRuntime.withObject(workspace) {
+      desktop_applications_macos_observe_running_changes(
+        $0, yieldRunningApplicationChange, context, NativeApplicationRuntime.releaseObserverContext)
     }
-    reconcile()
+    guard let token else {
+      invalidate.finish()
+      continuation.finish()
+      return changes
+    }
 
     let task = Task { @MainActor in
       defer {
-        membershipObservation.invalidate()
-        for observation in observations.values { observation.invalidate() }
+        desktop_applications_macos_cancel_running_changes(token)
         invalidate.finish()
         continuation.finish()
       }
       for await _ in invalidations {
         guard !Task.isCancelled else { return }
-        reconcile()
+        desktop_applications_macos_reconcile_running_changes(token)
         continuation.yield(())
       }
     }
     continuation.onTermination = { _ in task.cancel() }
     return changes
   }
+}
+
+// AppKit can deliver KVO from the thread that changed the observed value.
+private func yieldRunningApplicationChange(_ context: UnsafeMutableRawPointer?) {
+  guard let context else { return }
+  let subscription = Unmanaged<NativeObservationContext<Void>>.fromOpaque(context)
+    .takeUnretainedValue()
+  subscription.continuation.yield(())
 }

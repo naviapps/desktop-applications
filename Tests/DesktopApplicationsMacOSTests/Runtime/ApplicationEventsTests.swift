@@ -68,6 +68,9 @@ final class ApplicationEventsTests: XCTestCase {
       let stream = runtime.events(lifecycles: [lifecycle])
       XCTAssertEqual(center.observerCount, 1, lifecycle.rawValue)
       center.post(name: lifecycle.notificationName, object: nil)
+      center.post(
+        name: lifecycle.notificationName, object: nil,
+        userInfo: [NSWorkspace.applicationUserInfoKey: "Not a running application"])
       center.post(name: lifecycle.notificationName, object: nil, userInfo: userInfo)
 
       let events = await bufferedValues(

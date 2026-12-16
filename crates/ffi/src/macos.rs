@@ -153,14 +153,17 @@ fn visit_snapshot(
     context: *mut c_void,
     visit: extern "C" fn(*mut c_void, *const MacosSnapshotView),
 ) {
-    let view = MacosSnapshotView {
+    visit(context, &snapshot_view(value));
+}
+
+pub(crate) fn snapshot_view(value: &ApplicationSnapshot) -> MacosSnapshotView {
+    MacosSnapshotView {
         process_id: value.identity.process_id,
         start_time: value.identity.start_time,
         terminated: u8::from(value.terminated),
         bundle_identifier: text(value.identifier.as_ref().map(|id| id.value.as_str())),
         display_name: text(value.display_name.as_deref()),
-    };
-    visit(context, &view);
+    }
 }
 
 /// Visits live snapshots for the current app (0), PID argument (1), workspace
