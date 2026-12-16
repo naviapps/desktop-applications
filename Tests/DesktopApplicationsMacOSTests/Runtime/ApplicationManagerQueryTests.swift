@@ -301,6 +301,16 @@ final class ApplicationManagerQueryTests: XCTestCase {
       [workspace.other, workspace.preferred])
   }
 
+  func testLiveQueriesDistinguishAnExplicitNegativePolicyFromNoFilter() throws {
+    let manager = ApplicationManager(workspace: RunningApplicationWorkspace())
+    let unrecognizedPolicy = try XCTUnwrap(NSApplication.ActivationPolicy(rawValue: -1))
+
+    XCTAssertEqual(manager.runningApplications().map(\.processIdentifier), [707])
+    XCTAssertEqual(
+      manager.runningApplications(activationPolicy: .regular).map(\.processIdentifier), [707])
+    XCTAssertTrue(manager.runningApplications(activationPolicy: unrecognizedPolicy).isEmpty)
+  }
+
   private static let bundleIdentifier = "com.example.app"
 
 }
@@ -316,6 +326,19 @@ private final class RegistrationWorkspace: NSWorkspace, @unchecked Sendable {
   override func urlsForApplications(withBundleIdentifier bundleIdentifier: String) -> [URL] {
     bundleIdentifier == "com.example.app" ? [other, preferred] : []
   }
+}
+
+private final class RunningApplicationWorkspace: NSWorkspace, @unchecked Sendable {
+  override var runningApplications: [NSRunningApplication] { [RegularFixtureApplication()] }
+}
+
+private final class RegularFixtureApplication: NSRunningApplication, @unchecked Sendable {
+  override var processIdentifier: pid_t { 707 }
+  override var activationPolicy: NSApplication.ActivationPolicy { .regular }
+  override var isTerminated: Bool { false }
+  override var bundleIdentifier: String? { "com.example.app" }
+  override var localizedName: String? { "Fixture" }
+  override var launchDate: Date? { nil }
 }
 
 private struct BundleIdentifierOnlyApplication: ApplicationManagerRunningApplication {

@@ -9,6 +9,7 @@ enum NativeApplicationRuntime {
     case workspace = 2
     case bundle = 3
     case frontmost = 4
+    case workspaceWithActivationPolicy = 5
   }
 
   enum NameQuery: UInt32 {

@@ -164,8 +164,9 @@ fn visit_snapshot(
 }
 
 /// Visits live snapshots for the current app (0), PID argument (1), workspace
-/// list (2), bundle identifier (3), or frontmost app (4). For a workspace list,
-/// the argument is the activation policy raw value, or -1 for no filter.
+/// list (2), bundle identifier (3), frontmost app (4), or workspace list with
+/// an exact activation policy (5). For query 2, -1 selects an unfiltered list.
+/// Query 5 treats every argument, including -1, as an activation policy.
 /// Input fields other than those selected by the query are ignored.
 /// # Safety
 /// Workspace queries take a null or live NSWorkspace pointer on the main
@@ -188,9 +189,10 @@ pub unsafe extern "C" fn desktop_applications_macos_visit_snapshots(
                 let pid = i32::try_from(argument).ok()?;
                 Some(running_application(pid).into_iter().collect())
             }
-            2 => {
+            2 | 5 => {
                 let workspace = unsafe { workspace.cast::<NSWorkspace>().as_ref()? };
-                let policy = (argument != -1).then_some(NSApplicationActivationPolicy(argument));
+                let policy = (query == 5 || argument != -1)
+                    .then_some(NSApplicationActivationPolicy(argument));
                 Some(running_applications(workspace, policy))
             }
             3 if identifier.length <= MAX_REQUEST_BYTES => {

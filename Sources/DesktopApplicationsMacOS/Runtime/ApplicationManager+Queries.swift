@@ -14,8 +14,11 @@ extension ApplicationManager {
     -> [ApplicationSnapshot]
   {
     if dependencies.usesNativeQueries {
-      return NativeApplicationRuntime.snapshots(
-        .workspace, in: workspace, argument: activationPolicy?.rawValue ?? -1)
+      if let activationPolicy {
+        return NativeApplicationRuntime.snapshots(
+          .workspaceWithActivationPolicy, in: workspace, argument: activationPolicy.rawValue)
+      }
+      return NativeApplicationRuntime.snapshots(.workspace, in: workspace, argument: -1)
     }
     return dependencies.allRunningApplications(workspace)
       .filter { activationPolicy == nil || $0.activationPolicy == activationPolicy }

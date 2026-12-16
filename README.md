@@ -64,7 +64,7 @@ framework, including `899378d12652b51afbbeb67b223a93bb6940b50b`.
 
 The public `desktop-applications` crate requires Rust 1.99 or later and the
 target platform linker. Select `desktop-applications-macos` from the same Git
-revision to query AppKit directly on macOS. Replace the placeholder with a full
+revision to query AppKit directly on macOS 26 or later. Replace the placeholder with a full
 published commit:
 
 ```toml

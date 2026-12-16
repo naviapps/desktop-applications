@@ -1,4 +1,4 @@
-//! AppKit application discovery and snapshot projection on macOS.
+//! AppKit application discovery and snapshot projection on macOS 26 and later.
 #![cfg(target_os = "macos")]
 
 use desktop_applications::{
@@ -21,10 +21,8 @@ pub fn current_application() -> Option<ApplicationSnapshot> {
 /// Returns a live application snapshot for the given positive process identifier.
 pub fn running_application(pid: i32) -> Option<ApplicationSnapshot> {
     let application = running_application_for_process_identifier(pid)?;
-    if application.processIdentifier() != pid || application.isTerminated() {
-        return None;
-    }
-    live_snapshot(&application)
+    let value = live_snapshot(&application)?;
+    (value.identity.process_id == u32::try_from(pid).ok()?).then_some(value)
 }
 
 /// Returns live application snapshots in the supplied workspace's order.
@@ -174,9 +172,11 @@ pub fn snapshot(application: &NSRunningApplication) -> ApplicationSnapshot {
 
 /// Returns the recorded launch token, or zero when the launch date is unavailable.
 pub fn start_time(application: &NSRunningApplication) -> u64 {
-    application
-        .launchDate()
-        .map_or(0, |date| launch_token(date.timeIntervalSince1970()))
+    autoreleasepool(|_| {
+        application
+            .launchDate()
+            .map_or(0, |date| launch_token(date.timeIntervalSince1970()))
+    })
 }
 
 fn launch_token(unix_seconds: f64) -> u64 {
@@ -193,7 +193,11 @@ fn is_live(application: &NSRunningApplication) -> bool {
 }
 
 fn live_snapshot(application: &NSRunningApplication) -> Option<ApplicationSnapshot> {
-    is_live(application).then(|| snapshot(application))
+    if !is_live(application) {
+        return None;
+    }
+    let value = snapshot(application);
+    (value.identity.process_id != 0 && !value.terminated).then_some(value)
 }
 
 fn normalized_bundle_identifier(identifier: &str) -> Option<Retained<NSString>> {
