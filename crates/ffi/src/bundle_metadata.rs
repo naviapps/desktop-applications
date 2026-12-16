@@ -8,7 +8,6 @@ use objc2_foundation::{
     NSPropertyListSerialization, NSString, NSURL,
 };
 use std::{
-    collections::BTreeMap,
     ffi::{CStr, OsStr},
     fs::{self, OpenOptions},
     io::Read,
@@ -21,15 +20,37 @@ use std::{
 };
 
 const MAX_METADATA_BYTES: u64 = 4 * 1024 * 1024;
-pub(super) const METADATA_KEYS: &[&str] = &[
-    "CFBundleIdentifier",
-    "CFBundleDisplayName",
-    "CFBundleName",
-    "CFBundleIconFile",
-];
-pub(super) const ICON_METADATA_KEYS: &[&str] = &["CFBundleIdentifier", "CFBundleIconFile"];
+const IDENTIFIER_KEY: &str = "CFBundleIdentifier";
+const ICON_FILE_KEY: &str = "CFBundleIconFile";
+const DISPLAY_NAME_KEY: &str = "CFBundleDisplayName";
+const NAME_KEY: &str = "CFBundleName";
 
-pub(super) type Metadata = BTreeMap<&'static str, String>;
+#[derive(Clone, Copy)]
+pub(super) enum MetadataFields {
+    Icon,
+    All,
+}
+
+#[derive(Default)]
+pub(super) struct Metadata {
+    pub(super) identifier: Option<String>,
+    icon_file: Option<String>,
+    display_name: Option<String>,
+    name: Option<String>,
+}
+
+impl Metadata {
+    pub(super) fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            (DISPLAY_NAME_KEY, self.display_name.as_deref()),
+            (ICON_FILE_KEY, self.icon_file.as_deref()),
+            (IDENTIFIER_KEY, self.identifier.as_deref()),
+            (NAME_KEY, self.name.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|value| (key, value)))
+    }
+}
 
 pub(super) struct ResourceProbe {
     pub(super) revision: String,
@@ -39,9 +60,9 @@ pub(super) struct ResourceProbe {
 pub(super) fn lookup(path: &[u8], installed: bool) -> Metadata {
     let path = Path::new(OsStr::from_bytes(path));
     if installed {
-        metadata(&info_plist(path), METADATA_KEYS)
+        metadata(&info_plist(path), MetadataFields::All)
     } else {
-        metadata(path, METADATA_KEYS)
+        metadata(path, MetadataFields::All)
     }
 }
 
@@ -52,13 +73,13 @@ pub(super) struct InstalledName {
 
 pub(super) fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
     fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
-        ["CFBundleDisplayName", "CFBundleName"].map(|key| bounded_string(plist, key))
+        [DISPLAY_NAME_KEY, NAME_KEY].map(|key| bounded_string(plist, key))
     }
 
     let bundle = Path::new(OsStr::from_bytes(path));
     let (identifier, [display_name, name]) = read(&info_plist(bundle), |plist| {
         (
-            bounded_string(plist, "CFBundleIdentifier"),
+            string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
             name_values(plist),
         )
     })
@@ -92,7 +113,7 @@ pub(super) fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
             // The identifier must come from fresh bytes, before consulting NSBundle's cache.
             let matches = read(&info_plist(directory), |plist| {
                 let expected = NSString::from_str(expected).precomposedStringWithCanonicalMapping();
-                string(plist, "CFBundleIdentifier").is_some_and(|identifier| {
+                string(plist, IDENTIFIER_KEY).is_some_and(|identifier| {
                     identifier
                         .precomposedStringWithCanonicalMapping()
                         .isEqualToString(&expected)
@@ -172,7 +193,7 @@ fn file_stamp(path: &Path) -> String {
     revision
 }
 
-pub(super) fn resource_probe(path: &[u8], icon_keys: &[&'static str]) -> Option<ResourceProbe> {
+pub(super) fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<ResourceProbe> {
     let bundle = Path::new(OsStr::from_bytes(path));
     if !bundle.exists() {
         return None;
@@ -195,14 +216,14 @@ pub(super) fn resource_probe(path: &[u8], icon_keys: &[&'static str]) -> Option<
 
     let plist = info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
-    let info = (!icon_keys.is_empty()).then(|| metadata(&plist, icon_keys));
+    let info = fields.map(|fields| metadata(&plist, fields));
     if let Some(info) = &info {
         // Do not cache a read under a replacement file's revision.
         if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
             return None;
         }
         stamps.push(file_stamp(&resources.join("Assets.car")));
-        if let Some(name) = info.get("CFBundleIconFile").filter(|name| !name.is_empty()) {
+        if let Some(name) = info.icon_file.as_deref().filter(|name| !name.is_empty()) {
             let name = name.trim_start_matches('/');
             let path = if Path::new(name).extension().is_none_or(OsStr::is_empty) {
                 resources.join(format!("{name}.icns"))
@@ -219,12 +240,19 @@ pub(super) fn resource_probe(path: &[u8], icon_keys: &[&'static str]) -> Option<
     })
 }
 
-fn metadata(path: &Path, keys: &[&'static str]) -> Metadata {
+fn metadata(path: &Path, fields: MetadataFields) -> Metadata {
     read(path, |plist| {
-        keys.iter()
-            .copied()
-            .filter_map(|key| Some((key, string(plist, key)?.to_string())))
-            .collect()
+        let read_string = |key| string(plist, key).map(|value| value.to_string());
+        let mut metadata = Metadata {
+            identifier: read_string(IDENTIFIER_KEY),
+            icon_file: read_string(ICON_FILE_KEY),
+            ..Metadata::default()
+        };
+        if matches!(fields, MetadataFields::All) {
+            metadata.display_name = read_string(DISPLAY_NAME_KEY);
+            metadata.name = read_string(NAME_KEY);
+        }
+        metadata
     })
     .unwrap_or_default()
 }
@@ -272,4 +300,62 @@ fn read<T>(path: &Path, inspect: impl FnOnce(&NSDictionary) -> T) -> Option<T> {
         .ok()?;
         Some(inspect(&plist))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_probe_uses_typed_metadata_and_keeps_legacy_entry_order() {
+        struct Fixture(PathBuf);
+
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "desktop-applications-icon-probe-{}-{timestamp}.app",
+            std::process::id()
+        ));
+        fs::create_dir(&path).unwrap();
+        let fixture = Fixture(path);
+        let contents = fixture.0.join("Contents");
+        fs::create_dir(&contents).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string></string>
+<key>CFBundleIdentifier</key><string> com.example.icon </string>
+<key>CFBundleIconFile</key><string>Icon</string>
+<key>CFBundleDisplayName</key><string>Display Name</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        let path = fixture.0.as_os_str().as_bytes();
+        let all = resource_probe(path, Some(MetadataFields::All)).unwrap();
+        let icon = resource_probe(path, Some(MetadataFields::Icon)).unwrap();
+        assert_eq!(icon.revision, all.revision);
+        let icon = icon.info.unwrap();
+        assert_eq!(icon.identifier.as_deref(), Some(" com.example.icon "));
+        assert_eq!(icon.icon_file.as_deref(), Some("Icon"));
+        assert!(icon.display_name.is_none());
+        assert!(icon.name.is_none());
+        assert_eq!(
+            all.info.unwrap().entries().collect::<Vec<_>>(),
+            [
+                ("CFBundleDisplayName", "Display Name"),
+                ("CFBundleIconFile", "Icon"),
+                ("CFBundleIdentifier", " com.example.icon "),
+                ("CFBundleName", ""),
+            ]
+        );
+    }
 }

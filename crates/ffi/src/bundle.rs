@@ -20,6 +20,19 @@ fn text(value: Option<&str>) -> ResourceText {
     )
 }
 
+#[cfg(target_os = "macos")]
+fn normalized_identifier_text(value: Option<&str>) -> ResourceText {
+    text(
+        value
+            .filter(|value| value.len() <= MAX_REQUEST_BYTES)
+            .and_then(|value| {
+                desktop_applications::IdentifierKind::Bundle
+                    .normalized_value(value)
+                    .ok()
+            }),
+    )
+}
+
 /// The native adapter resolves the selected kind against its installed apps.
 #[repr(C)]
 pub enum BundleLaunchKind {
@@ -131,7 +144,7 @@ fn visit_resources(
 ) {
     let entries = metadata.map(|metadata| {
         metadata
-            .iter()
+            .entries()
             .map(|(key, value)| BundleMetadataEntry {
                 key: text(Some(key)),
                 value: text(Some(value)),
@@ -237,14 +250,9 @@ pub unsafe extern "C" fn desktop_applications_bundle_installed_name(
         if let Ok(name) =
             catch_unwind(|| crate::bundle_metadata::installed_name(path, localization))
         {
-            let identifier = name.identifier.as_deref().and_then(|value| {
-                desktop_applications::IdentifierKind::Bundle
-                    .normalized_value(value)
-                    .ok()
-            });
             visit(
                 context,
-                text(identifier),
+                normalized_identifier_text(name.identifier.as_deref()),
                 text(name.display_name.as_deref()),
             );
         }
@@ -268,10 +276,10 @@ pub unsafe extern "C" fn desktop_applications_bundle_probe(
     #[cfg(target_os = "macos")]
     // SAFETY: The caller supplies readable path bytes throughout the visit.
     unsafe {
-        use crate::bundle_metadata::{METADATA_KEYS, resource_probe};
+        use crate::bundle_metadata::{MetadataFields, resource_probe};
         with_path(path, include_icon, visit, |path, include_icon, visit| {
-            let keys = if include_icon { METADATA_KEYS } else { &[] };
-            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, keys)) {
+            let fields = include_icon.then_some(MetadataFields::All);
+            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, fields)) {
                 visit_resources(context, visit, Some(&probe.revision), probe.info.as_ref());
             }
         });
@@ -297,25 +305,19 @@ pub unsafe extern "C" fn desktop_applications_bundle_resource_probe(
     #[cfg(target_os = "macos")]
     // SAFETY: The caller supplies readable path bytes throughout the visit.
     unsafe {
-        use crate::bundle_metadata::{ICON_METADATA_KEYS, resource_probe};
+        use crate::bundle_metadata::{MetadataFields, resource_probe};
         with_path(path, include_icon, visit, |path, include_icon, visit| {
-            let keys = if include_icon {
-                ICON_METADATA_KEYS
-            } else {
-                &[]
-            };
-            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, keys)) {
+            let fields = include_icon.then_some(MetadataFields::Icon);
+            if let Ok(Some(probe)) = catch_unwind(|| resource_probe(path, fields)) {
                 let identifier = probe
                     .info
                     .as_ref()
-                    .and_then(|info| info.get("CFBundleIdentifier"))
-                    .filter(|identifier| identifier.len() <= MAX_REQUEST_BYTES)
-                    .and_then(|identifier| {
-                        desktop_applications::IdentifierKind::Bundle
-                            .normalized_value(identifier)
-                            .ok()
-                    });
-                visit(context, text(Some(&probe.revision)), text(identifier));
+                    .and_then(|info| info.identifier.as_deref());
+                visit(
+                    context,
+                    text(Some(&probe.revision)),
+                    normalized_identifier_text(identifier),
+                );
             }
         });
     }
