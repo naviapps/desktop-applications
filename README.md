@@ -176,8 +176,8 @@ checks on macOS 26 and the Rust workspace tests on Windows x64. See
 
 ### Distribution validation
 
-Run `mise run check-distribution` on macOS to test the
-[distribution drivers](distribution) and exercise the installed Rust and C clients.
+Run `mise run check-distribution` on macOS to exercise the installed Rust and C clients
+using the distribution plan in [`sdk-tooling.toml`](sdk-tooling.toml).
 
 Maintainers can run distribution checks in SDK Tooling for a reviewed commit on
 `main`. The `[distribution]` section of [`sdk-tooling.toml`](sdk-tooling.toml)
@@ -263,7 +263,7 @@ The framework includes the original notice bodies in `Resources/ThirdPartyNotice
 
 `crates/` contains the Rust SDK and C bindings. `fixtures/consumers/` holds
 standalone Rust and C clients. `fixtures/acceptance/` contains owned native
-fixtures, and `distribution/` contains the distribution checks.
+fixtures.
 
 ## License
 
