@@ -220,19 +220,19 @@ from the SDK root.
 ```powershell
 mise trust mise.toml
 mise install python uv
-mise run --skip-tools sdk-tooling -- python -m distribution.verify_windows
+mise run --skip-tools sdk-tooling -- windows-rust
 ```
 
 A pre-provisioned worker can run the same fixture through
-`python -I -B "$tooling/ci/run_sdk_tooling.py" python -m distribution.verify_windows`.
+`python -I -B "$tooling/ci/run_sdk_tooling.py" windows-rust`.
 Set `$tooling` to a checkout of the revision pinned in `sdk-tooling.toml`.
 
 The gate runs locked Rust x64 tests and Clippy, then checks application discovery,
 observation and termination with an owned Win32 child. Run it from a clean
-committed checkout or an exact source capture. The resulting
-`desktop-applications-windows-*` directory holds the acceptance receipt and
-fixture evidence in the configured VM Runner artifact directory, the hosted
-runner's `sdk-acceptance` directory, or `.native-build` for a local run.
+committed checkout or an exact source capture. The
+`desktop-applications-windows-*` directory holds the receipt with source and
+executable hashes. Find it in the configured VM Runner artifact directory,
+the hosted runner's `sdk-acceptance` directory, or `.native-build` for a local run.
 
 ### Native artifacts and notices
 

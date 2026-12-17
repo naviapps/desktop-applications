@@ -1,5 +1,5 @@
 [tooling]
-revision = "972220c3880223ef2fe567b0f16d7eae217788ac"
+revision = "20ff9172878a030676cf2e8569265aecf2df32bb"
 
 [[native.artifacts]]
 id = "sdk"
@@ -14,18 +14,29 @@ rust_packages = ["desktop-applications", "desktop-applications-macos"]
 framework = "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework"
 header = "desktop_applications.h"
 
+[checks.windows_rust]
+name = "desktop-applications-windows"
+check = ["--workspace", "--exclude", "desktop-applications-ffi"]
+build = ["--manifest-path", "fixtures/acceptance/windows/Cargo.toml", "--release"]
+controller = "release/desktop-applications-windows-acceptance.exe"
+target = "release/desktop-applications-test-target.exe"
+disable_incremental = true
+input_packages = ["crates/core", "crates/windows", "fixtures/acceptance/windows"]
+acceptance = [
+  "Rust identity/lifecycle",
+  "owned separate-process application lifecycle",
+]
+
 [distribution.macos]
 commands = [
   ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
   ["sdk-tooling", "xcframework", "--ensure"],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests", "-v"],
   ["sdk-tooling", "rust-c-consumers"],
 ]
 
 [distribution.windows]
 commands = [
   ["rustup", "install", "--no-self-update"],
-  ["python", "-m", "unittest", "discover", "-s", "distribution/tests"],
-  ["python", "-m", "distribution.verify_windows"],
+  ["sdk-tooling", "windows-rust"],
 ]
