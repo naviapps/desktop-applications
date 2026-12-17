@@ -58,6 +58,12 @@ AppKit activation policy for the same PID, and the corresponding regular label
 removal or return. An independent AppKit membership observer detects any
 workspace membership change during this probe.
 
+After the Target exits, the Host reads its installed `CFBundleDisplayName` and
+native icon through the same fixture registration lookup. After dropping the
+resource owner, it renders the AppKit image returned for the owned bundle path.
+An injected workspace and its private notification center exercise scoped cache
+invalidation, observer removal, and resource ownership.
+
 ## Run with VM Runner
 
 Use [VM Runner local verification](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)

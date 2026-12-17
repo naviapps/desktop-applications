@@ -6,10 +6,6 @@ id = "sdk"
 symbol_prefix = "desktop_applications_"
 minimum_macos = "26.0"
 
-[checks.swift]
-inputs = ["Package.swift", "Sources", "Artifacts", "ThirdParty", "LICENSE"]
-executable = "DesktopApplicationsConsumer"
-
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-applications.git"
 rust_packages = ["desktop-applications", "desktop-applications-macos"]

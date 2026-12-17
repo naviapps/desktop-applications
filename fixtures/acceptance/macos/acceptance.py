@@ -85,6 +85,7 @@ def main(argv=None):
                     "CFBundleIdentifier": "com.naviapps.desktop-applications.acceptance."
                     + uuid.uuid4().hex,
                     "CFBundleExecutable": "Target",
+                    "CFBundleDisplayName": "Desktop Applications Acceptance Display Name",
                     "CFBundleName": "DesktopApplications Target",
                     "CFBundlePackageType": "APPL",
                     "LSMinimumSystemVersion": "26.0",

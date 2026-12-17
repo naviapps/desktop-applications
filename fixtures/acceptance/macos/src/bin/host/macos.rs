@@ -10,18 +10,25 @@ use block2::StackBlock;
 use desktop_applications::{ApplicationEvent, ApplicationSnapshot, Lifecycle};
 use desktop_applications_macos::{
     ApplicationControl, ApplicationControlError, ApplicationEventSubscription,
-    ApplicationOpeningSource, ApplicationOpeningTarget, NSRunningApplication, NSURL, NSWorkspace,
-    NSWorkspaceOpenConfiguration, ResolvedApplicationOpening, RunningApplicationInstance,
-    control_running_application, native_running_applications_with_bundle_identifier,
-    observe_application_events, request_application_opening, resolve_application_opening,
+    ApplicationOpeningSource, ApplicationOpeningTarget, ApplicationResources, NSRunningApplication,
+    NSURL, NSWorkspace, NSWorkspaceOpenConfiguration, ResolvedApplicationOpening,
+    RunningApplicationInstance, control_running_application,
+    native_running_applications_with_bundle_identifier, observe_application_events,
+    request_application_opening, resolve_application_opening,
     running_application_for_process_identifier, running_applications_with_bundle_identifier,
 };
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    rc::{Retained, Weak, autoreleasepool},
+};
+use objc2_app_kit::NSImage;
 use objc2_foundation::{NSArray, NSBundle, NSDate, NSRunLoop, NSString, NSTimer};
 use serde::Deserialize;
 
 #[path = "opening_cancellation.rs"]
 mod opening_cancellation;
+#[path = "resource_lifecycle.rs"]
+mod resource_lifecycle;
 #[path = "running_changes.rs"]
 mod running_changes;
 
@@ -194,6 +201,7 @@ impl Drop for Fixture {
 struct Registration {
     identifier: Retained<NSString>,
     url: Retained<NSURL>,
+    icon_lookup: Cell<Option<(String, Weak<NSImage>)>>,
 }
 
 define_class!(
@@ -214,6 +222,15 @@ define_class!(
         fn all(&self, _identifier: &NSString) -> Retained<NSArray<NSURL>> {
             NSArray::new()
         }
+
+        #[unsafe(method_id(iconForFile:))]
+        fn icon(&self, path: &NSString) -> Retained<NSImage> {
+            let icon = NSWorkspace::sharedWorkspace().iconForFile(path);
+            self.ivars()
+                .icon_lookup
+                .set(Some((path.to_string(), Weak::from_retained(&icon))));
+            icon
+        }
     }
 );
 
@@ -222,6 +239,7 @@ impl OwnedApplicationRegistration {
         let this = Self::alloc(fixture.mtm).set_ivars(Registration {
             identifier: NSString::from_str(&fixture.bundle_identifier),
             url: fixture.url.clone(),
+            icon_lookup: Cell::new(None),
         });
         // SAFETY: This calls the supported superclass initializer once on the allocation.
         unsafe { msg_send![super(this), init] }
@@ -346,6 +364,51 @@ fn observe(
         })
         .ok_or("The lifecycle observer did not subscribe")?;
     Ok((events, observation))
+}
+
+fn accept_installed_resources(fixture: &Fixture) -> AcceptanceResult {
+    require(
+        fixture
+            .owned_applications()
+            .iter()
+            .all(|app| app.isTerminated()),
+        "The installed name probe requires the owned application to be stopped",
+    )?;
+    let name_query = format!(" {}\n", fixture.bundle_identifier);
+    let (name, icon, lookup) = autoreleasepool(|_| -> AcceptanceResult<_> {
+        let registration = OwnedApplicationRegistration::new(fixture);
+        let resources = ApplicationResources::new(fixture.mtm, &registration);
+        let name = resources.display_name(&name_query);
+        let icon = resources
+            .icon(&fixture.bundle_identifier)
+            .ok_or("No installed icon for the owned bundle")?;
+        Ok((name, icon, registration.ivars().icon_lookup.take()))
+    })?;
+    require(
+        name.as_deref() == Some("Desktop Applications Acceptance Display Name"),
+        format!("Unexpected installed display name: {name:?}"),
+    )?;
+    let (path, native_icon) = lookup.ok_or("AppKit did not read the installed icon")?;
+    require(
+        fixture
+            .url
+            .path()
+            .is_some_and(|url| url.to_string() == path),
+        "AppKit did not read the owned bundle's icon",
+    )?;
+    require(
+        native_icon
+            .load()
+            .is_some_and(|native| std::ptr::eq(&*native, &*icon)),
+        "The retained image differs from the icon returned by AppKit",
+    )?;
+    require(
+        icon.TIFFRepresentation()
+            .is_some_and(|data| !data.is_empty()),
+        "Could not render the retained icon",
+    )?;
+    println!("Native macOS installed display name and retained icon passed.");
+    Ok(())
 }
 
 fn accept_lifecycle(fixture: &Fixture) -> AcceptanceResult {
@@ -531,6 +594,8 @@ pub fn run() -> AcceptanceResult {
     opening_cancellation::accept_opening_cancellation(&fixture)?;
     if case == "all" {
         accept_lifecycle(&fixture)?;
+        accept_installed_resources(&fixture)?;
+        resource_lifecycle::run(&fixture)?;
     }
     Ok(())
 }

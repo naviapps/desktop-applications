@@ -1,8 +1,12 @@
 #include <CDesktopApplications/desktop_applications.h>
 #include <assert.h>
+#include <dlfcn.h>
+#include <objc/objc.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static void check_launch_plan(void *context, DesktopApplicationsBundleLaunchKind kind,
@@ -132,6 +136,43 @@ static void check_application_discovery(void) {
     assert(visits == 1);
 }
 
+static void invalidate_running_changes(void *context) {
+    (void)context;
+}
+
+static void destroy_running_changes_context(void *context) {
+    atomic_fetch_add((atomic_uint *)context, 1);
+}
+
+static void check_running_changes_subscription(void) {
+    // Resolve the workspace through the AppKit loaded by the installed framework.
+    Class (*lookup_class)(const char *) = (Class (*)(const char *))dlsym(RTLD_DEFAULT, "objc_getClass");
+    SEL (*lookup_selector)(const char *) = (SEL (*)(const char *))dlsym(RTLD_DEFAULT, "sel_registerName");
+    id (*send_object)(Class, SEL) = (id (*)(Class, SEL))dlsym(RTLD_DEFAULT, "objc_msgSend");
+    assert(lookup_class && lookup_selector && send_object);
+    Class workspace_class = lookup_class("NSWorkspace");
+    assert(workspace_class != Nil);
+    id workspace = send_object(workspace_class, lookup_selector("sharedWorkspace"));
+    assert(workspace != nil);
+
+    static atomic_uint releases;
+    DesktopApplicationsMacosRunningChanges *changes =
+        desktop_applications_macos_observe_running_changes(
+            workspace, invalidate_running_changes, &releases, destroy_running_changes_context);
+    assert(changes != NULL && atomic_load(&releases) == 0);
+    unsigned visits = 0;
+    desktop_applications_macos_visit_regular_application_labels(NULL, changes, &visits,
+                                                                count_application_label);
+    desktop_applications_macos_cancel_running_changes(changes);
+
+    // A concurrently delivered invalidation may still own the callback context.
+    const struct timespec delay = {0, 10 * 1000 * 1000};
+    for (unsigned retry = 0; retry < 100 && atomic_load(&releases) == 0; ++retry) {
+        nanosleep(&delay, NULL);
+    }
+    assert(atomic_load(&releases) == 1);
+}
+
 static void check_instance_identifier(void *context, DesktopApplicationsResourceText identifier) {
     assert(identifier.data != NULL || identifier.length == 0);
     ++*(unsigned *)context;
@@ -243,6 +284,7 @@ int main(void) {
     check_target_identity();
     check_bundle_metadata();
     check_application_discovery();
+    check_running_changes_subscription();
     check_application_control();
     check_opening_request();
     unsigned visits = 0;
@@ -280,6 +322,6 @@ int main(void) {
     desktop_applications_resource_cache_destroy(cache);
 
     puts("Standalone installed C DesktopApplications consumer passed identity, stale target, "
-         "cache invalidation and opening completion.");
+         "observer ownership, cache invalidation and opening completion.");
     return 0;
 }

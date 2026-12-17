@@ -1,7 +1,7 @@
 # DesktopApplications
 
 Application identity, discovery and lifecycle SDK with native Rust adapters for
-macOS and Windows, plus Swift and C interfaces on macOS.
+macOS and Windows and a C interface on macOS.
 
 Rust owns identifier normalization, recorded process validation, macOS discovery,
 configured opening, workspace observation, bundle display names, and bounded
@@ -11,54 +11,6 @@ Window control belongs to
 [WindowManagement](https://github.com/naviapps/window-management); URL, file,
 Shortcuts and action plans belong to
 [DesktopActions](https://github.com/naviapps/desktop-actions).
-
-## Documentation
-
-| Need                                                     | Guide                                                      |
-| -------------------------------------------------------- | ---------------------------------------------------------- |
-| Swift shared application values                          | [DesktopApplications guide](docs/swift.md)                 |
-| AppKit discovery, opening and lifecycle API              | [DesktopApplicationsMacOS guide](docs/swift-macos.md)      |
-| C result buffers and failures                            | [C ownership and failures](#c-ownership-and-failures)      |
-| Win32 application discovery and lifecycle                | [Windows usage](#windows-usage)                            |
-| Contributor setup, checks, native artifacts and CI scope | [Development and validation](#development-and-validation)  |
-| Owned macOS lifecycle and cancellation acceptance        | [macOS fixture guide](fixtures/acceptance/macos/README.md) |
-
-## Install from Swift
-
-Check out the SDK at a reviewed full commit and generate its XCFramework with
-`mise run prepare-native`. First prepare the tools and Cargo dependencies
-in [development and validation](#development-and-validation).
-
-A consumer can select `DesktopApplications` and `DesktopApplicationsMacOS` from
-that local checkout. The following `Package.swift` assumes sibling directories.
-
-```swift
-// swift-tools-version: 6.3
-import PackageDescription
-
-let package = Package(
-  name: "ApplicationClient",
-  platforms: [.macOS(.v26)],
-  dependencies: [
-    .package(path: "../desktop-applications")
-  ],
-  targets: [
-    .executableTarget(
-      name: "ApplicationClient",
-      dependencies: [
-        .product(name: "DesktopApplications", package: "desktop-applications"),
-        .product(name: "DesktopApplicationsMacOS", package: "desktop-applications"),
-      ])
-  ]
-)
-```
-
-The package has no Swift package dependencies. Supply the executable's source
-under `Sources/ApplicationClient/`, then run `swift build`. Choose a newer accepted
-full revision when updating the SDK.
-
-Existing remote SwiftPM pins can continue to use revisions that carry the
-framework, including `899378d12652b51afbbeb67b223a93bb6940b50b`.
 
 ## Install from Rust or C
 
@@ -70,6 +22,7 @@ published commit:
 ```toml
 [dependencies]
 desktop-applications = { git = "https://github.com/naviapps/desktop-applications.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
+desktop-applications-macos = { git = "https://github.com/naviapps/desktop-applications.git", rev = "<FULL_PUBLISHED_COMMIT_SHA>" }
 ```
 
 The [macOS crate](crates/macos/src/lib.rs) returns owned application snapshots,
@@ -180,29 +133,6 @@ Rust clients construct a borrowed `ApplicationResourceIdentity` and use
 `ApplicationResourceCache::resolve`, `invalidate` and `check_load`. Ready hits
 reuse their generation without copying the installation key.
 
-## Swift usage
-
-`ApplicationManager` is main-actor isolated. Read a fresh snapshot before
-selecting a process operation; an accepted OS request does not guarantee its
-eventual effect. `RunningApplicationInstance` offers synchronous off-main
-capture and revalidation by PID.
-
-```swift
-import DesktopApplications
-import DesktopApplicationsMacOS
-
-@MainActor
-func frontmostApplicationName() -> String? {
-  ApplicationManager().frontmostApplication()?.displayName
-}
-```
-
-Configured opening uses `try await` and throws `CancellationError` when
-cancellation wins; a dispatched OS launch may still complete. Handle cancellation
-separately from typed `ApplicationRequestResult` failures. The
-[macOS API guide](docs/swift-macos.md)
-explains opening, subscriptions and resource lookup.
-
 ## Windows usage
 
 Add `desktop-applications-windows` from the same pinned Git revision as
@@ -220,17 +150,11 @@ for an end-to-end example.
 
 ## Development and validation
 
-Run checks from the SDK root. For Swift, select full Xcode with Swift 6.3 or
-newer on macOS 26 or later. Set `DEVELOPER_DIR` if you have multiple versions.
-Run `mise run test` to prepare the XCFramework and test Swift.
-
-For Rust changes, install the [pinned Rust toolchain](rust-toolchain.toml) and a
-host linker. Run `cargo fetch --locked` once, then `mise run --skip-tools check-source` for
-formatting, Clippy and workspace tests.
-
-The full macOS check combines Swift and Rust. Use mise 2026.10.15 or
-later. Review the [mise configuration](mise.toml), then install the pinned tools
-and both macOS Rust targets before fetching the locked Cargo dependencies.
+Use the [pinned Rust toolchain](rust-toolchain.toml) and a host linker for
+source checks. For the full macOS check, use macOS 26 or later with Xcode
+developer tools and mise 2026.10.15 or later. Set `DEVELOPER_DIR` to select Xcode
+when needed. Review the [mise configuration](mise.toml), then prepare the tools
+and both macOS Rust targets from the repository root:
 
 ```sh
 mise trust mise.toml
@@ -240,30 +164,15 @@ mise exec -- cargo fetch --locked
 mise run check
 ```
 
-`mise run check` runs the Rust source checks, binding validation, strict Swift
-tests and a standalone SwiftPM consumer. Mise selects
+`mise run check` runs Rust formatting, Clippy and workspace tests, followed by
+native framework preparation, shared lint and C header validation. Mise selects
 the public SDK Tooling revision in [`sdk-tooling.toml`](sdk-tooling.toml).
+Use `mise run check-source` for source changes and `mise run check-bindings`
+for the macOS framework and C bindings.
 
-The [SDK workflow](.github/workflows/check.yml) runs the same Swift tests and
-standalone consumer on macOS 26 and 27. The Windows x64 job runs the Rust
-workspace tests. The Windows distribution workflow builds and runs the owned
-Win32 lifecycle fixture from the locked Rust crates.
-
-### Focused checks and consumers
-
-| Command from the repository root        | Evidence                                                   |
-| --------------------------------------- | ---------------------------------------------------------- |
-| `mise run --skip-tools check-source`    | Rust formatting, Clippy and workspace tests                |
-| `mise run check-bindings`               | Shared lint and generated C header validation              |
-| `mise run sdk-tooling -- quality check` | Owned-source formatting and semantic lint                  |
-| `mise run test-consumer`                | Strict build and execution of the external SwiftPM fixture |
-
-Use `mise run sdk-tooling -- quality format` to format owned source. The quality
-commands skip native artifacts and the original notices under `ThirdParty/`.
-
-`test-consumer` builds and runs `fixtures/consumers/swift` against a temporary
-copy of the SDK, including its generated framework and notices. It checks
-identifier normalization, recorded process validation and named application lookup.
+The [SDK workflow](.github/workflows/check.yml) runs the source and binding
+checks on macOS 26 and the Rust workspace tests on Windows x64. See
+[native acceptance](#native-acceptance) for checks that exercise desktop effects.
 
 ### Distribution validation
 
@@ -301,7 +210,7 @@ to use that source.
 ### Native acceptance
 
 Use the [owned macOS fixture guide](fixtures/acceptance/macos/README.md)
-for application lifecycle and opening-cancellation acceptance.
+for application lifecycle, resources, and opening cancellation.
 
 On an owned, isolated Windows x64 or Windows 11 ARM64 worker, use native Python,
 Rust and MSVC with the `x86_64-pc-windows-msvc` Rust target and MSVC libraries.
@@ -352,11 +261,9 @@ The framework includes the original notice bodies in `Resources/ThirdPartyNotice
 
 ### Repository layout
 
-Rust crates live in `crates/`. Rust tests cover shared identity, cache and lifecycle
-behavior. Swift tests in `Tests/` cover resource ownership and the AppKit adapter
-in `Sources/`. Independent consumers live in `fixtures/consumers/`.
-The standalone native apps and Windows Rust acceptance driver live in
-`fixtures/acceptance/`. The native distribution checks live in `distribution/`.
+`crates/` contains the Rust SDK and C bindings. `fixtures/consumers/` holds
+standalone Rust and C clients. `fixtures/acceptance/` contains owned native
+fixtures, and `distribution/` contains the distribution checks.
 
 ## License
 

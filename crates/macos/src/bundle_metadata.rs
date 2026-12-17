@@ -486,41 +486,255 @@ fn read<T>(path: &Path, inspect: impl FnOnce(&NSDictionary) -> T) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+            let timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "desktop-applications-bundle-{}-{timestamp}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn write_plist(&self, relative: &str, entries: &str) -> PathBuf {
+            let path = self.0.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>{entries}</dict></plist>"
+                ),
+            )
+            .unwrap();
+            path
+        }
+
+        fn url(&self, relative: &str, directory: bool) -> objc2::rc::Retained<NSURL> {
+            let path = self.0.join(relative);
+            NSURL::fileURLWithPath_isDirectory(
+                &NSString::from_str(path.to_str().unwrap()),
+                directory,
+            )
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn selected_copies_with_the_same_identifier_keep_their_own_names() {
+        let fixture = Fixture::new();
+        for (index, (display_name, name, expected)) in [
+            ("Chosen Copy", "Bundle Name", "Chosen Copy"),
+            ("", "Bundle Name", "Bundle Name"),
+            (" \n", "  Bundle 名  ", "  Bundle 名  "),
+            ("\t ", "\n ", "Copy 3"),
+            ("", "", "Copy 4"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bundle = format!("Copy {index}.app");
+            fixture.write_plist(
+                &format!("{bundle}/Contents/Info.plist"),
+                &format!(
+                    "<key>CFBundleIdentifier</key><string>com.example.same</string>
+                     <key>CFBundleDisplayName</key><string>{display_name}</string>
+                     <key>CFBundleName</key><string>{name}</string>"
+                ),
+            );
+            let selected = selected_bundle_at_url(&fixture.url(&bundle, true)).unwrap();
+            assert_eq!(selected.identifier.as_deref(), Some("com.example.same"));
+            assert_eq!(selected.display_name, expected);
+        }
+    }
+
+    #[test]
+    fn selected_and_installed_names_read_fresh_localization_in_key_order() {
+        let fixture = Fixture::new();
+        let info = "Localized.app/Contents/Info.plist";
+        let base_entries = "<key>CFBundleIdentifier</key><string> com.example.localized </string>
+                            <key>CFBundleDevelopmentRegion</key><string>en</string>
+                            <key>CFBundleName</key><string>Base Bundle Name</string>";
+        fixture.write_plist(
+            info,
+            &format!(
+                "{base_entries}<key>CFBundleDisplayName</key><string>Base Display Name</string>"
+            ),
+        );
+        fixture.write_plist(
+            "Registered.app/Contents/Info.plist",
+            "<key>CFBundleIdentifier</key><string> com.example.localized </string>
+             <key>CFBundleDisplayName</key><string>Registered Copy</string>",
+        );
+        let localized = "Localized.app/Contents/Resources/en.lproj/InfoPlist.strings";
+        let strings = fixture.write_plist(
+            localized,
+            "<key>CFBundleDisplayName</key><string>Selected Localized Copy</string>",
+        );
+        let url = fixture.url("Localized.app", true);
+        let assert_names = |expected: &str| {
+            let selected = selected_bundle_at_url(&url).unwrap();
+            let installed = installed_name_at_url(&url, false).unwrap();
+            assert_eq!(
+                selected.identifier.as_deref(),
+                Some(" com.example.localized ")
+            );
+            assert_eq!(installed.identifier, selected.identifier);
+            assert_eq!(selected.display_name, expected);
+            assert_eq!(installed.display_name.as_deref(), Some(expected));
+            assert!(selected.launch_target.is_none());
+        };
+
+        let registered =
+            installed_name_at_url(&fixture.url("Registered.app", true), false).unwrap();
+        assert_eq!(registered.display_name.as_deref(), Some("Registered Copy"));
+        assert_names("Selected Localized Copy");
+        fs::write(&strings, r#""CFBundleDisplayName" = "Updated Name";"#).unwrap();
+        assert_names("Updated Name");
+        fs::write(
+            &strings,
+            r#""CFBundleDisplayName" = " \n\t"; "CFBundleName" = "Lower Priority";"#,
+        )
+        .unwrap();
+        assert_names("Base Display Name");
+        fixture.write_plist(
+            localized,
+            "<key>CFBundleDisplayName</key><integer>1</integer>
+             <key>CFBundleName</key><string>  Localized Bundle Name  </string>
+             <key>CFBundleIdentifier</key><string>com.example.other</string>",
+        );
+        assert_names("Base Display Name");
+        fixture.write_plist(info, base_entries);
+        assert_names("  Localized Bundle Name  ");
+        fs::remove_file(strings).unwrap();
+        assert_names("Base Bundle Name");
+    }
+
+    #[test]
+    fn installed_names_fall_back_when_selected_metadata_exceeds_the_read_limit() {
+        let fixture = Fixture::new();
+        fixture.write_plist(
+            "Large.app/Contents/Info.plist",
+            &format!(
+                "<key>CFBundleIdentifier</key><string>com.example.large</string>
+                 <key>CFBundleDisplayName</key><string>Oversized</string>
+                 <key>padding</key><string>{}</string>",
+                "x".repeat(MAX_METADATA_BYTES as usize)
+            ),
+        );
+        let url = fixture.url("Large.app", true);
+        let installed = installed_name_at_url(&url, false).unwrap();
+        assert!(installed.identifier.is_none());
+        assert_eq!(installed.display_name.as_deref(), Some("Large"));
+        let selected = selected_bundle_at_url(&url).unwrap();
+        assert_eq!(selected.identifier.as_deref(), Some("com.example.large"));
+        assert_eq!(selected.display_name, "Oversized");
+    }
+
+    #[test]
+    fn selected_lookup_rejects_remote_missing_and_plain_file_urls() {
+        let fixture = Fixture::new();
+        let remote =
+            NSURL::URLWithString(&NSString::from_str("https://example.invalid/Selected.app"))
+                .unwrap();
+        fs::write(fixture.0.join("Plain File.app"), []).unwrap();
+        for url in [
+            remote,
+            fixture.url("Missing.app", true),
+            fixture.url("Plain File.app", false),
+        ] {
+            assert!(selected_bundle_at_url(&url).is_none());
+        }
+    }
+
+    #[test]
+    fn selected_launch_target_preserves_identifier_spelling_and_foundation_admission() {
+        let fixture = Fixture::new();
+        for (index, (identifier, lookup)) in [
+            ("Team.Éxample", Some(LaunchLookup::Registered)),
+            ("undotted", Some(LaunchLookup::Named)),
+            ("internal~.tilde", Some(LaunchLookup::Registered)),
+            ("good\\id.example", Some(LaunchLookup::Registered)),
+            ("", None),
+            (" leading.id", None),
+            (".bad\u{200b}id", None),
+            ("bad\u{feff}.id", None),
+            ("bad\u{0085}.id", None),
+            ("~bad.id", None),
+            ("bad/id", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bundle = format!("Launch {index}.APP");
+            fixture.write_plist(
+                &format!("{bundle}/Contents/Info.plist"),
+                &format!("<key>CFBundleIdentifier</key><string>{identifier}</string>"),
+            );
+            let url = fixture.url(&bundle, true);
+            let selected = selected_bundle_at_url(&url).unwrap();
+            let target = match lookup {
+                Some(LaunchLookup::Registered) => Some(identifier.to_owned()),
+                Some(LaunchLookup::Named) => Some(url.path().unwrap().to_string()),
+                None => None,
+            };
+            assert_eq!(selected.identifier.as_deref(), Some(identifier));
+            assert_eq!(selected.launch_target, target, "{identifier:?}");
+        }
+    }
+
+    #[test]
+    fn selected_lookup_supports_flat_bundles_and_keeps_the_symlink_path() {
+        let fixture = Fixture::new();
+        let link = "Selected # %2F Cafe\u{301}.APP";
+        const ENTRIES: &str = "<key>CFBundleIdentifier</key><string>flat</string>
+                              <key>CFBundleName</key><string>Selected</string>";
+        fixture.write_plist("Selected.app/Info.plist", ENTRIES);
+        fixture.write_plist("Selected.bundle/Info.plist", ENTRIES);
+        std::os::unix::fs::symlink("Selected.app", fixture.0.join(link)).unwrap();
+        for (bundle, launches) in [
+            ("Selected.app", true),
+            ("Selected.bundle", false),
+            (link, true),
+        ] {
+            let url = fixture.url(bundle, true);
+            let selected = selected_bundle_at_url(&url).unwrap();
+            assert_eq!(selected.identifier.as_deref(), Some("flat"));
+            assert_eq!(selected.display_name, "Selected");
+            assert_eq!(
+                selected.launch_target,
+                launches.then(|| url.path().unwrap().to_string())
+            );
+        }
+    }
 
     #[test]
     fn icon_probe_uses_typed_metadata_and_keeps_legacy_entry_order() {
-        struct Fixture(PathBuf);
-
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
-            }
-        }
-
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "desktop-applications-icon-probe-{}-{timestamp}.app",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        let fixture = Fixture(path);
-        let contents = fixture.0.join("Contents");
-        fs::create_dir(&contents).unwrap();
-        fs::write(
-            contents.join("Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
+        let fixture = Fixture::new();
+        fixture.write_plist(
+            "Icon.app/Contents/Info.plist",
+            r#"
 <key>CFBundleName</key><string></string>
 <key>CFBundleIdentifier</key><string> com.example.icon </string>
 <key>CFBundleIconFile</key><string>Icon</string>
-<key>CFBundleDisplayName</key><string>Display Name</string>
-</dict></plist>"#,
-        )
-        .unwrap();
-        let path = fixture.0.as_os_str().as_bytes();
+<key>CFBundleDisplayName</key><string>Display Name</string>"#,
+        );
+        let bundle = fixture.0.join("Icon.app");
+        let path = bundle.as_os_str().as_bytes();
         let all = resource_probe(path, Some(MetadataFields::All)).unwrap();
         let icon = resource_probe(path, Some(MetadataFields::Icon)).unwrap();
         assert_eq!(icon.revision, all.revision);
