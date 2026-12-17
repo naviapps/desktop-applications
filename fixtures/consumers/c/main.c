@@ -173,12 +173,78 @@ static void check_application_control(void) {
     }
 }
 
+typedef struct {
+    unsigned delivered;
+    unsigned released;
+    DesktopApplicationsMacosOpeningRequestOutcome outcome;
+} OpeningResult;
+
+static void complete_opening(void *context, DesktopApplicationsMacosOpeningRequestOutcome outcome) {
+    OpeningResult *result = context;
+    assert(result->released == 0);
+    ++result->delivered;
+    result->outcome = outcome;
+}
+
+static void release_opening(void *context) {
+    ++((OpeningResult *)context)->released;
+}
+
+static void check_opening_request(void) {
+    const DesktopApplicationsMacosOpeningRequestOutcome outcomes[] = {
+        DesktopApplicationsMacosOpeningRequestOutcome_Cancelled,
+        DesktopApplicationsMacosOpeningRequestOutcome_Accepted,
+        DesktopApplicationsMacosOpeningRequestOutcome_Cancelled,
+        DesktopApplicationsMacosOpeningRequestOutcome_Rejected};
+    const size_t count = sizeof outcomes / sizeof outcomes[0];
+    for (size_t i = 0; i < count; ++i) {
+        DesktopApplicationsMacosOpeningRequest *request =
+            desktop_applications_macos_opening_request_create();
+        OpeningResult result = {0};
+        if (i == 0) {
+            desktop_applications_macos_opening_request_finish(request, outcomes[i]);
+            assert(desktop_applications_macos_opening_request_begin(
+                       request, complete_opening, &result, release_opening) == 0);
+        } else {
+            assert(desktop_applications_macos_opening_request_begin(
+                       request, complete_opening, &result, release_opening) == 1);
+            assert(result.delivered == 0 && result.released == 0);
+            desktop_applications_macos_opening_request_finish(request, outcomes[i]);
+        }
+        assert(result.delivered == 1 && result.released == 1 && result.outcome == outcomes[i]);
+        desktop_applications_macos_opening_request_finish(request, outcomes[(i + 1) % count]);
+        desktop_applications_macos_opening_request_destroy(request);
+        assert(result.delivered == 1 && result.released == 1 && result.outcome == outcomes[i]);
+    }
+
+    DesktopApplicationsMacosOpeningRequest *request =
+        desktop_applications_macos_opening_request_create();
+    OpeningResult invalid = {0};
+    OpeningResult pending = {0};
+    OpeningResult duplicate = {0};
+    assert(desktop_applications_macos_opening_request_begin(
+               NULL, complete_opening, &invalid, release_opening) == 0);
+    assert(invalid.delivered == 0 && invalid.released == 1);
+    assert(desktop_applications_macos_opening_request_begin(
+               request, NULL, &invalid, release_opening) == 0);
+    assert(invalid.delivered == 0 && invalid.released == 2);
+    assert(desktop_applications_macos_opening_request_begin(
+               request, complete_opening, &pending, release_opening) == 1);
+    assert(desktop_applications_macos_opening_request_begin(
+               request, complete_opening, &duplicate, release_opening) == 0);
+    assert(duplicate.delivered == 0 && duplicate.released == 1);
+    assert(pending.delivered == 0 && pending.released == 0);
+    desktop_applications_macos_opening_request_destroy(request);
+    assert(pending.delivered == 0 && pending.released == 1);
+}
+
 int main(void) {
     assert(desktop_applications_abi_version() == DESKTOP_APPLICATIONS_ABI_VERSION);
     check_target_identity();
     check_bundle_metadata();
     check_application_discovery();
     check_application_control();
+    check_opening_request();
     unsigned visits = 0;
     desktop_applications_bundle_launch_plan(text("Example.APP"), &visits, check_launch_plan);
     assert(visits == 1);
@@ -213,7 +279,7 @@ int main(void) {
     free(evicted);
     desktop_applications_resource_cache_destroy(cache);
 
-    puts("Standalone installed C DesktopApplications consumer passed identity, stale target and "
-         "cache invalidation.");
+    puts("Standalone installed C DesktopApplications consumer passed identity, stale target, "
+         "cache invalidation and opening completion.");
     return 0;
 }

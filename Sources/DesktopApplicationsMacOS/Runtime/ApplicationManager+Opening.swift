@@ -79,18 +79,18 @@ extension ApplicationManager {
   private func requestOpening(_ opening: NativeApplicationRuntime.Opening)
     async throws(CancellationError) -> ApplicationRequestResult<ApplicationLaunchError>
   {
-    let request = ApplicationOpeningRequest()
+    guard let request = ApplicationOpeningRequest() else { return .failed(.requestRejected) }
     let isAccepted = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         guard request.begin(continuation) else { return }
         dependencies.requestConfiguredApplicationOpening(
           workspace, opening.url, opening.configuration
         ) {
-          request.finish($0)
+          request.complete($0)
         }
       }
     } onCancel: {
-      request.finish(nil)
+      request.cancel()
     }
     guard let isAccepted else { throw CancellationError() }
     return isAccepted ? .requestAccepted : .failed(.requestRejected)

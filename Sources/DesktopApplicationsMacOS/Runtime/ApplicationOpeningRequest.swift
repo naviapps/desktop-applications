@@ -1,41 +1,64 @@
-import Synchronization
+import CDesktopApplications
 
-/// Arbitrates OS completion and task cancellation without retaining a cancelled
-/// task's continuation until the OS callback arrives.
-final class ApplicationOpeningRequest: Sendable {
-  private enum State {
-    case ready
-    case waiting(CheckedContinuation<Bool?, Never>)
-    case finished
+// Rust serializes the gate. The Swift owner keeps its handle live through every call.
+final class ApplicationOpeningRequest: @unchecked Sendable {
+  private let handle: OpaquePointer
+
+  init?() {
+    guard NativeApplicationRuntime.isCompatible,
+      let handle = desktop_applications_macos_opening_request_create()
+    else { return nil }
+    self.handle = handle
   }
 
-  private let state = Mutex(State.ready)
+  deinit { desktop_applications_macos_opening_request_destroy(handle) }
 
-  /// Commits dispatch unless cancellation already completed this request.
+  /// Installs the continuation and asks Rust whether to dispatch.
   func begin(_ continuation: CheckedContinuation<Bool?, Never>) -> Bool {
-    let shouldDispatch = state.withLock { state in
-      switch state {
-      case .ready:
-        state = .waiting(continuation)
-        return true
-      case .finished:
-        return false
-      case .waiting:
-        preconditionFailure("An opening request can only begin once.")
-      }
+    let context = Unmanaged.passRetained(OpeningCompletion(continuation: continuation)).toOpaque()
+    return withExtendedLifetime(self) {
+      desktop_applications_macos_opening_request_begin(
+        handle, resumeOpeningRequest, context, NativeApplicationRuntime.releaseObserverContext) != 0
     }
-    if !shouldDispatch { continuation.resume(returning: nil) }
-    return shouldDispatch
   }
 
-  /// The first terminal result wins. Nil means cancellation; late or duplicate
-  /// OS callbacks have no effect. Resume outside the lock to allow reentrancy.
-  func finish(_ isAccepted: Bool?) {
-    let continuation = state.withLock { state -> CheckedContinuation<Bool?, Never>? in
-      defer { state = .finished }
-      guard case .waiting(let continuation) = state else { return nil }
-      return continuation
+  func cancel() {
+    finish(DesktopApplicationsMacosOpeningRequestOutcome_Cancelled)
+  }
+
+  func complete(_ accepted: Bool) {
+    finish(
+      accepted
+        ? DesktopApplicationsMacosOpeningRequestOutcome_Accepted
+        : DesktopApplicationsMacosOpeningRequestOutcome_Rejected)
+  }
+
+  private func finish(_ outcome: DesktopApplicationsMacosOpeningRequestOutcome) {
+    withExtendedLifetime(self) {
+      desktop_applications_macos_opening_request_finish(handle, outcome)
     }
-    continuation?.resume(returning: isAccepted)
+  }
+}
+
+private final class OpeningCompletion: Sendable {
+  let continuation: CheckedContinuation<Bool?, Never>
+
+  init(continuation: CheckedContinuation<Bool?, Never>) {
+    self.continuation = continuation
+  }
+}
+
+private func resumeOpeningRequest(
+  _ context: UnsafeMutableRawPointer?, _ outcome: DesktopApplicationsMacosOpeningRequestOutcome
+) {
+  guard let context else { return }
+  let completion = Unmanaged<OpeningCompletion>.fromOpaque(context).takeUnretainedValue()
+  switch outcome {
+  case DesktopApplicationsMacosOpeningRequestOutcome_Accepted:
+    completion.continuation.resume(returning: true)
+  case DesktopApplicationsMacosOpeningRequestOutcome_Rejected:
+    completion.continuation.resume(returning: false)
+  default:
+    completion.continuation.resume(returning: nil)
   }
 }

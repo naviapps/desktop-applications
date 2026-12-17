@@ -95,7 +95,7 @@ that framework and does not need Rust or a source checkout.
 
 ## C ownership and failures
 
-The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 21 and generates
+The [Rust FFI](crates/ffi/src/lib.rs) defines ABI 22 and generates
 `desktop_applications.h`. Keep headers and native binaries from one SDK build.
 Arguments use typed views. Input views remain readable for the duration of the
 call and share an 8 MiB bound per operation. Bundle paths use raw filesystem
@@ -154,6 +154,12 @@ the main thread and visits its validated URL and configuration synchronously.
 Retain those objects during the visit if dispatching later. The separate
 main-thread dispatch hands the configuration to AppKit. The completion may run
 on another thread, and its context stays owned until AppKit releases the block.
+Use an [opening request gate](crates/ffi/src/macos_opening_request.rs) when the
+host needs a cancellable wait. Begin before dispatch and proceed when begin
+returns one. Forward the AppKit callback to the gate and keep the gate alive
+through all participating calls. Cancellation and completion can race on any
+thread. The winner delivers one result and releases the wait context even if
+AppKit still retains the dispatch context.
 The [macOS text visitor](crates/ffi/src/macos.rs) also exposes the default
 application search directories in lookup order.
 

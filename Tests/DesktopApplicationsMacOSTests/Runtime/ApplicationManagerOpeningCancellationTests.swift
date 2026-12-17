@@ -6,23 +6,23 @@ import XCTest
 
 @MainActor
 final class ApplicationManagerOpeningCancellationTests: XCTestCase {
-  func testCancellationBeforeBeginSkipsDispatchAndResumesOnceDespiteLateCallbacks() async {
-    let request = ApplicationOpeningRequest()
+  func testCancellationBeforeBeginSkipsDispatchAndResumesOnceDespiteLateCallbacks() async throws {
+    let request = try XCTUnwrap(ApplicationOpeningRequest())
     let finished = expectation(description: "cancelled request resumed once")
     finished.assertForOverFulfill = true
     var dispatches = 0
     var resumptions = 0
 
     // Exercise the state reached when onCancel runs before the continuation is installed.
-    request.finish(nil)
+    request.cancel()
     let task = Task { @MainActor in
       let result: Bool? = await withCheckedContinuation { continuation in
         if request.begin(continuation) {
           dispatches += 1
         }
-        request.finish(true)
-        request.finish(false)
-        request.finish(nil)
+        request.complete(true)
+        request.complete(false)
+        request.cancel()
       }
       resumptions += 1
       finished.fulfill()
@@ -38,9 +38,9 @@ final class ApplicationManagerOpeningCancellationTests: XCTestCase {
     XCTAssertNil(result)
 
     // CheckedContinuation also traps any attempt to resume it a second time.
-    request.finish(false)
-    request.finish(true)
-    request.finish(nil)
+    request.complete(false)
+    request.complete(true)
+    request.cancel()
     XCTAssertEqual(resumptions, 1)
   }
 
