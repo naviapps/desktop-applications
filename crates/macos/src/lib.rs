@@ -19,6 +19,7 @@ mod control;
 mod events;
 mod instance;
 mod opening;
+mod opening_request;
 mod resources;
 mod running_changes;
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub use opening::{
     DEFAULT_APPLICATION_SEARCH_DIRECTORIES, ResolvedApplicationOpening,
     installed_application_url_by_name, request_application_opening, resolve_application_opening,
 };
+pub use opening_request::ApplicationOpeningRequest;
 pub use resources::ApplicationResources;
 pub use running_changes::RunningApplicationChanges;
 

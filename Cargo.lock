@@ -49,6 +49,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "desktop-applications-macos-acceptance"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "desktop-applications",
+ "desktop-applications-macos",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "desktop-applications-test-target"
 version = "0.1.0"
 dependencies = [

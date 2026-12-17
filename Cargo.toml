@@ -4,6 +4,7 @@ members = [
   "crates/ffi",
   "crates/macos",
   "crates/windows",
+  "fixtures/acceptance/macos",
   "fixtures/acceptance/windows",
 ]
 resolver = "3"
