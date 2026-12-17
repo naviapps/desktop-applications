@@ -22,18 +22,6 @@ final class DesktopApplicationsPublicAPITests: XCTestCase {
     XCTAssertTrue(first.value.utf8.elementsEqual(composed.utf8))
     XCTAssertTrue(second.value.utf8.elementsEqual(decomposed.utf8))
     XCTAssertEqual(Set([first, second]).count, 2)
-
-    let resources = [
-      ApplicationResourceIdentity(
-        identifier: first, location: composed, revision: composed, variant: composed),
-      ApplicationResourceIdentity(
-        identifier: first, location: decomposed, revision: composed, variant: composed),
-      ApplicationResourceIdentity(
-        identifier: first, location: composed, revision: decomposed, variant: composed),
-      ApplicationResourceIdentity(
-        identifier: first, location: composed, revision: composed, variant: decomposed),
-    ]
-    XCTAssertEqual(Set(resources).count, resources.count)
   }
 
   func testRequestResultDoesNotRequireHashableFailureForPlainUse() {

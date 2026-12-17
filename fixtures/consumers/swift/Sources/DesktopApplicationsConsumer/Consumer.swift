@@ -29,32 +29,6 @@ struct DesktopApplicationsConsumer {
     let identifier = try ApplicationIdentifier(kind: .bundle, value: " com.example.consumer ")
     try require(identifier.value == "com.example.consumer", "Identifier normalization failed")
 
-    let identity = ApplicationResourceIdentity(
-      identifier: identifier, location: "/synthetic/Consumer.app", revision: "1", variant: "name")
-    let cache = ApplicationResourceCache<String>()
-    var loads = 0
-    let first = try cache.value(for: identity) {
-      loads += 1
-      return "Consumer 日本語"
-    }
-    let invalid = try JSONDecoder().decode(
-      ApplicationIdentifier.self, from: Data(#"{"kind":"bundle","value":" \t"}"#.utf8))
-    do {
-      try cache.invalidate(identifier: invalid)
-      throw AcceptanceFailure(message: "Packaged cache accepted an invalid identifier")
-    } catch DesktopApplicationsError.invalidInput("InvalidIdentifier") {}
-    let cached = try cache.value(for: identity) {
-      loads += 1
-      return "Unexpected reload"
-    }
-    try require(first == "Consumer 日本語" && cached == first && loads == 1, "Cache hit failed")
-    try cache.invalidate(identifier: identifier)
-    let reloaded = try cache.value(for: identity) {
-      loads += 1
-      return "Reloaded"
-    }
-    try require(reloaded == "Reloaded" && loads == 2, "Cache invalidation failed")
-
     let recorded = ApplicationSnapshot(
       identity: ApplicationProcessIdentity(processID: 123, startTime: 456), identifier: identifier)
     let matching = try recorded.validationError(against: recorded)

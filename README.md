@@ -16,7 +16,7 @@ Shortcuts and action plans belong to
 
 | Need                                                     | Guide                                                      |
 | -------------------------------------------------------- | ---------------------------------------------------------- |
-| Swift shared values and cache API                        | [DesktopApplications guide](docs/swift.md)                 |
+| Swift shared application values                          | [DesktopApplications guide](docs/swift.md)                 |
 | AppKit discovery, opening and lifecycle API              | [DesktopApplicationsMacOS guide](docs/swift-macos.md)      |
 | C result buffers and failures                            | [C ownership and failures](#c-ownership-and-failures)      |
 | Win32 application discovery and lifecycle                | [Windows usage](#windows-usage)                            |
@@ -256,8 +256,8 @@ Use `mise run sdk-tooling -- quality format` to format owned source. The quality
 commands skip native artifacts and the original notices under `ThirdParty/`.
 
 `test-consumer` builds and runs `fixtures/consumers/swift` against a temporary
-copy of the SDK, including its generated framework and notices. It checks both
-products with synthetic identifiers, caches and process validation.
+copy of the SDK, including its generated framework and notices. It checks
+identifier normalization, recorded process validation and named application lookup.
 
 ### Distribution validation
 
@@ -346,7 +346,7 @@ The framework includes the original notice bodies in `Resources/ThirdPartyNotice
 
 ### Repository layout
 
-Rust crates live in `crates/`. Rust tests own shared identity and lifecycle
+Rust crates live in `crates/`. Rust tests cover shared identity, cache and lifecycle
 behavior. Swift tests in `Tests/` cover resource ownership and the AppKit adapter
 in `Sources/`. Independent consumers live in `fixtures/consumers/`.
 The standalone native apps and Windows Rust acceptance driver live in

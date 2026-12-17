@@ -6,6 +6,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use desktop_applications::RESOURCE_CACHE_CAPACITY;
+use objc2::{AnyThread, define_class, msg_send, rc::Weak};
+
 use crate::bundle_metadata::{Metadata, MetadataFields, installed_name_at_url, resource_probe};
 
 use super::*;
@@ -346,6 +349,60 @@ fn invalidation_during_an_icon_load_discards_the_retired_generation() {
     assert_icon(cache.icon(&source, APP), &icon);
     assert_icon(cache.icon(&source, APP), &icon);
     assert_eq!(loads.get(), 2);
+}
+
+struct InvalidateOnRelease(std::rc::Weak<ResourceCache>);
+
+impl Drop for InvalidateOnRelease {
+    fn drop(&mut self) {
+        if let Some(cache) = self.0.upgrade() {
+            cache.invalidate(None);
+        }
+    }
+}
+
+define_class!(
+    // SAFETY: The fixture uses NSImage's initializer and stays on the cache's thread.
+    #[unsafe(super(NSImage))]
+    #[name = "NAVDesktopApplicationsInvalidatingImageFixture"]
+    #[ivars = InvalidateOnRelease]
+    struct InvalidatingImage;
+);
+
+#[test]
+fn releasing_an_evicted_icon_can_invalidate_before_the_next_load() {
+    let cache = Rc::new(ResourceCache::default());
+    let image = InvalidatingImage::alloc().set_ivars(InvalidateOnRelease(Rc::downgrade(&cache)));
+    // SAFETY: This calls NSImage's initializer on an instance of its fixture subclass.
+    let image: Retained<InvalidatingImage> = unsafe { msg_send![super(image), init] };
+    let image = Retained::into_super(image);
+    let weak_image = Weak::from_retained(&image);
+    let image = Cell::new(Some(image));
+    let first = TestSource {
+        load_icon: &|_| image.take(),
+        ..source()
+    };
+    assert!(cache.icon(&first, APP).is_some());
+    assert!(weak_image.load().is_some());
+
+    for index in 1..RESOURCE_CACHE_CAPACITY {
+        let identifier = format!("com.example.cache.{index}");
+        assert!(cache.icon(&source(), &identifier).is_some());
+    }
+    let loads = Cell::new(0);
+    let next = TestSource {
+        load_icon: &|_| {
+            loads.set(loads.get() + 1);
+            Some(NSImage::new())
+        },
+        ..source()
+    };
+    assert!(cache.icon(&next, OTHER).is_none());
+    assert!(weak_image.load().is_none());
+    assert_eq!(loads.get(), 0);
+
+    assert!(cache.icon(&next, OTHER).is_some());
+    assert_eq!(loads.get(), 1);
 }
 
 #[test]
