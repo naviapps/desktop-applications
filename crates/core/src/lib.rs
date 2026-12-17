@@ -19,16 +19,12 @@ pub enum IdentifierKind {
 }
 
 impl IdentifierKind {
-    fn normalized_spelling(self, value: &str) -> &str {
-        match self {
-            Self::Bundle => value.trim(),
-            _ => value,
-        }
-    }
-
     /// Validates the original UTF-8 and borrows the normalized spelling.
     pub fn normalized_value(self, value: &str) -> Result<&str, ValidationError> {
-        let value = self.normalized_spelling(value);
+        let value = match self {
+            Self::Bundle => value.trim(),
+            _ => value,
+        };
         if value.is_empty() || value.chars().any(char::is_control) {
             return Err(ValidationError::InvalidIdentifier);
         }
@@ -55,20 +51,15 @@ impl ApplicationIdentifier {
 
     /// Validate an owned identifier, reusing the string if its spelling is unchanged.
     pub fn into_normalized(mut self) -> Result<Self, ValidationError> {
-        let length = self.normalized_value()?.len();
-        self.trim_to_length(length);
+        let value = self.normalized_value()?;
+        if value.len() != self.value.len() {
+            self.value = value.into();
+        }
         Ok(self)
     }
 
     fn normalized_value(&self) -> Result<&str, ValidationError> {
         self.kind.normalized_value(&self.value)
-    }
-
-    fn trim_to_length(&mut self, length: usize) {
-        if length != self.value.len() {
-            let start = self.value.len() - self.value.trim_start().len();
-            self.value = self.value[start..start + length].to_owned();
-        }
     }
 
     fn parts(&self) -> (IdentifierKind, &str) {

@@ -218,6 +218,8 @@ fn bundle_lookup_trims_surrounding_whitespace_and_rejects_blank_or_control_input
     for (value, expected) in [
         (" com.Example.App\n", Ok("com.Example.App")),
         ("\u{2003}com.Example.App\u{a0}", Ok("com.Example.App")),
+        ("\u{2003}com.Example.App", Ok("com.Example.App")),
+        ("com.Example.App\u{a0}", Ok("com.Example.App")),
         ("\u{200b}com.Example.App", Ok("\u{200b}com.Example.App")),
         ("com.example app", Ok("com.example app")),
         ("", Err(ValidationError::InvalidIdentifier)),
@@ -225,36 +227,37 @@ fn bundle_lookup_trims_surrounding_whitespace_and_rejects_blank_or_control_input
         ("com.\nexample", Err(ValidationError::InvalidIdentifier)),
         ("a\0b", Err(ValidationError::InvalidIdentifier)),
     ] {
-        let result = ApplicationIdentifier {
+        let identifier = ApplicationIdentifier {
             kind: IdentifierKind::Bundle,
             value: value.into(),
+        };
+        for result in [identifier.normalized(), identifier.into_normalized()] {
+            assert_eq!(
+                result.as_ref().map(|id| id.value.as_str()).map_err(|e| *e),
+                expected
+            );
         }
-        .normalized();
-        assert_eq!(
-            result.as_ref().map(|id| id.value.as_str()).map_err(|e| *e),
-            expected
-        );
     }
 }
 
 #[test]
 fn opaque_lookup_keys_preserve_exact_spelling() {
     for kind in [IdentifierKind::Executable, IdentifierKind::AppUserModel] {
-        for value in ["\u{200b} app \u{200b}", "é.app", "e\u{301}.app"] {
+        for value in [" app ", "\u{200b} app \u{200b}", "é.app", "e\u{301}.app"] {
             let identifier = ApplicationIdentifier {
                 kind,
                 value: value.into(),
             };
-            assert_eq!(identifier.normalized(), Ok(identifier));
+            assert_eq!(identifier.normalized(), Ok(identifier.clone()));
+            assert_eq!(identifier.clone().into_normalized(), Ok(identifier));
         }
-        assert_eq!(
-            (ApplicationIdentifier {
-                kind,
-                value: "a\0b".into(),
-            })
-            .normalized(),
-            Err(ValidationError::InvalidIdentifier)
-        );
+        let identifier = ApplicationIdentifier {
+            kind,
+            value: "a\0b".into(),
+        };
+        for result in [identifier.normalized(), identifier.into_normalized()] {
+            assert_eq!(result, Err(ValidationError::InvalidIdentifier));
+        }
     }
 }
 
