@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "crates/core",
-  "crates/ffi",
   "crates/macos",
   "crates/windows",
   "fixtures/acceptance/macos",

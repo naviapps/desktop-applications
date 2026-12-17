@@ -146,6 +146,24 @@ mod tests {
     }
 
     #[test]
+    fn dropping_pending_and_duplicate_completions_releases_captures_without_delivery() {
+        let request = ApplicationOpeningRequest::new();
+        let (send, receive) = mpsc::channel();
+        let (send_duplicate, receive_duplicate) = mpsc::channel();
+
+        assert!(request.begin(move |result| send.send(result).unwrap()));
+        assert!(!request.begin(move |result| send_duplicate.send(result).unwrap()));
+        assert_eq!(
+            receive_duplicate.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected)
+        );
+        assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        drop(request);
+        assert_eq!(receive.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    }
+
+    #[test]
     fn concurrent_cancellation_and_completion_deliver_once() {
         for _ in 0..64 {
             let request = ApplicationOpeningRequest::new();

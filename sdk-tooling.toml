@@ -1,22 +1,13 @@
 [tooling]
 revision = "20ff9172878a030676cf2e8569265aecf2df32bb"
 
-[[native.artifacts]]
-id = "sdk"
-symbol_prefix = "desktop_applications_"
-minimum_macos = "26.0"
-
 [checks.rust_c]
 git_url = "https://github.com/naviapps/desktop-applications.git"
 rust_packages = ["desktop-applications", "desktop-applications-macos"]
 
-[checks.rust_c.c]
-framework = "Artifacts/CDesktopApplications.xcframework/macos-arm64_x86_64/CDesktopApplications.framework"
-header = "desktop_applications.h"
-
 [checks.windows_rust]
 name = "desktop-applications-windows"
-check = ["--workspace", "--exclude", "desktop-applications-ffi"]
+check = ["--workspace"]
 build = ["--manifest-path", "fixtures/acceptance/windows/Cargo.toml", "--release"]
 controller = "release/desktop-applications-windows-acceptance.exe"
 target = "release/desktop-applications-test-target.exe"
@@ -29,10 +20,8 @@ acceptance = [
 
 [distribution.macos]
 commands = [
-  ["rustup", "target", "add", "aarch64-apple-darwin", "x86_64-apple-darwin"],
   ["cargo", "fetch", "--locked"],
-  ["sdk-tooling", "xcframework", "--ensure"],
-  ["sdk-tooling", "rust-c-consumers"],
+  ["sdk-tooling", "rust-c-consumers", "--language", "rust"],
 ]
 
 [distribution.windows]

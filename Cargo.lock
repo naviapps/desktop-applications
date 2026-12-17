@@ -26,15 +26,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "desktop-applications-ffi"
-version = "0.1.0"
-dependencies = [
- "desktop-applications",
- "desktop-applications-macos",
- "objc2",
-]
-
-[[package]]
 name = "desktop-applications-macos"
 version = "0.1.0"
 dependencies = [

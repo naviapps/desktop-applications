@@ -30,10 +30,10 @@ fn check_macos_discovery() {
 fn main() {
     let identifier = ApplicationIdentifier {
         kind: IdentifierKind::Bundle,
-        value: "  com.example.Consumer  ".into(),
+        value: "\u{2003}com.example.Cafe\u{301}\u{3000}".into(),
     };
     let normalized = identifier.normalized().unwrap();
-    assert_eq!(normalized.value, "com.example.Consumer");
+    assert_eq!(normalized.value, "com.example.Cafe\u{301}");
 
     let recorded = ApplicationSnapshot {
         identity: ProcessIdentity {
@@ -47,6 +47,12 @@ fn main() {
     let mut observed = recorded.clone();
     observed.identifier = Some(normalized.clone());
     assert_eq!(validate_target(&recorded, &observed), Ok(()));
+    observed.identifier.as_mut().unwrap().value = "com.example.Caf\u{e9}".into();
+    assert_eq!(
+        validate_target(&recorded, &observed),
+        Err(ValidationError::IdentifierMismatch)
+    );
+    observed.identifier = Some(normalized.clone());
     observed.identity.start_time = 101;
     assert_eq!(
         validate_target(&recorded, &observed),

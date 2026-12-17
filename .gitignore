@@ -1,11 +1,6 @@
 /target/
 /.native-build/
-/Artifacts/
 __pycache__/
 .DS_Store
 /build/
 /fixtures/**/windows/target/
-
-# Generated C declarations
-/crates/ffi/include/desktop_applications.h
-/crates/ffi/module.modulemap

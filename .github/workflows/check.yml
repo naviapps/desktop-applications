@@ -22,5 +22,4 @@ jobs:
     with:
       platform: ${{ inputs.platform || 'all' }}
       source-macos: "26"
-      prepare-native: true
       windows: rust
