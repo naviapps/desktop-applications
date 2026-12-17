@@ -1,9 +1,10 @@
 # Owned macOS application acceptance
 
 Run OS acceptance only in an owned, isolated macOS GUI guest. Verify macOS 26
-separately from newer runtimes. The [runner](acceptance.py) stages a windowed Target
-app with a unique bundle identifier in a temporary work root and runs the Host.
-Both executables use the workspace's locked Rust dependencies and the AppKit SDK.
+separately from newer runtimes. The [Rust Host](src/bin/host/main.rs) stages and
+signs a windowed Target app with a unique bundle identifier in a private temporary
+directory. Both executables use the workspace's locked Rust dependencies and the
+AppKit SDK.
 
 Prepare the pinned toolchain and fetch the locked Cargo dependencies using
 [development and validation](../../../README.md#development-and-validation).
@@ -12,15 +13,16 @@ fixture without launching apps.
 
 ```sh
 mise exec -- cargo test -p desktop-applications-macos --locked --offline opening_request
-mise exec -- python3 -B fixtures/acceptance/macos/acceptance.py --build-only
+MACOSX_DEPLOYMENT_TARGET=26.0 mise exec -- cargo build \
+  -p desktop-applications-macos-acceptance --bins --locked --offline --target-dir target
 ```
 
-In the owned guest, use the following command if it has the pinned Rust toolchain
-and locked Cargo cache. Omit the case variable to include lifecycle acceptance.
+After building in the owned guest, run the Host alongside the Target executable.
+Omit the case variable to include lifecycle acceptance.
 
 ```sh
 DESKTOP_APPLICATIONS_ACCEPTANCE_CASE=opening-cancellation \
-  mise exec -- python3 -B fixtures/acceptance/macos/acceptance.py
+  target/debug/desktop-applications-macos-host
 ```
 
 ## Opening cancellation
@@ -35,8 +37,8 @@ callback, and both receipts must identify distinct owned processes.
 Success prints `Native macOS cancellation before a real late AppKit callback and
 independent next launch passed.` Cleanup waits for dispatched callbacks, then
 terminates only processes matching both the unique identifier and staged path.
-Each Target exits if the Host dies or its bounded lifetime expires. The runner
-removes the staged app and temporary work root.
+Each Target exits if the Host dies or its bounded lifetime expires. The Host
+removes its staged app and temporary work root after the run.
 
 ## Lifecycle acceptance
 
@@ -73,8 +75,7 @@ then transfer the two binaries and their source and hash records to the offline
 guest. The example targets an arm64 guest and runs the full acceptance.
 
 Set `sdk` to the absolute path of a clean SDK checkout at the revision under test,
-and `fixture_archive` to an absolute output path outside the checkout. The runner
-builds with a macOS 26.0 deployment target.
+and `fixture_archive` to an absolute output path outside the checkout.
 
 ```sh
 set -e
@@ -90,9 +91,9 @@ if snapshot["dirty"]:
     sys.exit("Use a clean SDK checkout")
 print(snapshot["snapshotSha256"])
 ' "$stage/source-snapshot.json")
-MISE_SKILLS_AUTO_SYNC=false CARGO_BUILD_TARGET=aarch64-apple-darwin \
-  CARGO_TARGET_DIR="$stage/build" mise exec -- python3 -B \
-  fixtures/acceptance/macos/acceptance.py --build-only
+MACOSX_DEPLOYMENT_TARGET=26.0 MISE_SKILLS_AUTO_SYNC=false mise exec -- cargo build \
+  -p desktop-applications-macos-acceptance --bins --locked --offline \
+  --target aarch64-apple-darwin --target-dir "$stage/build"
 python3 -B -m vm_runner.workspace_snapshot "$sdk" > "$stage/after-build.json"
 /usr/bin/cmp "$stage/source-snapshot.json" "$stage/after-build.json"
 for binary in desktop-applications-macos-host desktop-applications-macos-target; do
@@ -137,10 +138,10 @@ if source["snapshotSha256"] != sys.argv[2] or source["dirty"] or (
 '\'' "$stage/source-snapshot.json" "$2"
     /bin/cp "$stage/source-snapshot.json" "$stage/SHA256SUMS" "$VM_RUNNER_ARTIFACTS_DIR/"
     /usr/bin/sw_vers -productVersion
-    /usr/bin/python3 -B fixtures/acceptance/macos/acceptance.py --binaries-dir "$stage"
+    "$stage/desktop-applications-macos-host"
   ' sdk-acceptance "$fixture_sha256" "$snapshot_sha256"
 ```
 
 Keep `lease.json`, `vm.log`, `source-snapshot.json` and `SHA256SUMS` as evidence
-of source inputs, native results and cleanup. Use `CARGO_BUILD_TARGET=x86_64-apple-darwin`
+of source inputs, native results and cleanup. Use `--target x86_64-apple-darwin`
 and the matching build directory for an x86_64 guest.

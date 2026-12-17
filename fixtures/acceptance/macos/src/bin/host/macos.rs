@@ -25,6 +25,8 @@ use objc2_app_kit::NSImage;
 use objc2_foundation::{NSArray, NSBundle, NSDate, NSRunLoop, NSString, NSTimer};
 use serde::Deserialize;
 
+use super::staging::BUNDLE_IDENTIFIER_PREFIX;
+
 #[path = "opening_cancellation.rs"]
 mod opening_cancellation;
 #[path = "resource_lifecycle.rs"]
@@ -96,11 +98,7 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    fn new(mtm: MainThreadMarker) -> AcceptanceResult<Self> {
-        let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-        let [target, work] = arguments.as_slice() else {
-            return Err("Expected fixture app and work directory".into());
-        };
+    fn new(mtm: MainThreadMarker, target: &Path, work: &Path) -> AcceptanceResult<Self> {
         let target = fs::canonicalize(target)?;
         let work = fs::canonicalize(work)?;
         let url = NSURL::from_directory_path(&target).ok_or("Invalid fixture URL")?;
@@ -109,7 +107,7 @@ impl Fixture {
             .ok_or("Missing fixture bundle identifier")?
             .to_string();
         require(
-            bundle_identifier.starts_with("com.naviapps.desktop-applications.acceptance.")
+            bundle_identifier.starts_with(BUNDLE_IDENTIFIER_PREFIX)
                 && target.parent() == Some(&work),
             "Expected a uniquely owned fixture app inside its work root",
         )?;
@@ -582,9 +580,9 @@ fn accept_lifecycle(fixture: &Fixture) -> AcceptanceResult {
     Ok(())
 }
 
-pub fn run() -> AcceptanceResult {
+pub fn run(target: &Path, work: &Path) -> AcceptanceResult {
     let mtm = MainThreadMarker::new().ok_or("Host requires the AppKit main thread")?;
-    let fixture = Fixture::new(mtm)?;
+    let fixture = Fixture::new(mtm, target, work)?;
     let case =
         std::env::var("DESKTOP_APPLICATIONS_ACCEPTANCE_CASE").unwrap_or_else(|_| "all".into());
     require(
