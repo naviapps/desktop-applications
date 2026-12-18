@@ -31,45 +31,9 @@ const ICON_FILE_KEY: &str = "CFBundleIconFile";
 const DISPLAY_NAME_KEY: &str = "CFBundleDisplayName";
 const NAME_KEY: &str = "CFBundleName";
 
-#[derive(Clone, Copy)]
-pub enum MetadataFields {
-    Icon,
-    All,
-}
-
-#[derive(Default)]
-pub struct Metadata {
-    pub identifier: Option<String>,
-    icon_file: Option<String>,
-    display_name: Option<String>,
-    name: Option<String>,
-}
-
-impl Metadata {
-    pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
-        [
-            (DISPLAY_NAME_KEY, self.display_name.as_deref()),
-            (ICON_FILE_KEY, self.icon_file.as_deref()),
-            (IDENTIFIER_KEY, self.identifier.as_deref()),
-            (NAME_KEY, self.name.as_deref()),
-        ]
-        .into_iter()
-        .filter_map(|(key, value)| value.map(|value| (key, value)))
-    }
-}
-
-pub struct ResourceProbe {
-    pub revision: String,
-    pub info: Option<Metadata>,
-}
-
-pub fn lookup(path: &[u8], installed: bool) -> Metadata {
-    let path = Path::new(OsStr::from_bytes(path));
-    if installed {
-        metadata(&info_plist(path), MetadataFields::All)
-    } else {
-        metadata(path, MetadataFields::All)
-    }
+pub(crate) struct ResourceProbe {
+    pub(crate) revision: String,
+    pub(crate) identifier: Option<String>,
 }
 
 #[derive(Default)]
@@ -273,7 +237,7 @@ pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&str>) -> bo
     filesystem_path(url, &mut buffer).is_some_and(|path| can_open(path, expected_identifier))
 }
 
-pub(crate) fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
+fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
     // SAFETY: The supplied buffer is writable for the reported length.
     if !url.isFileURL()
         || !unsafe {
@@ -386,8 +350,10 @@ fn append_file_stamp(revision: &mut String, path: &Path) {
     }
 }
 
-pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<ResourceProbe> {
-    let bundle = Path::new(OsStr::from_bytes(path));
+pub(crate) fn resource_probe(url: &NSURL, include_icon: bool) -> Option<ResourceProbe> {
+    let mut buffer = [0; libc::PATH_MAX as usize];
+    let path = filesystem_path(url, &mut buffer)?;
+    let bundle = Path::new(OsStr::from_bytes(path.to_bytes()));
     if !bundle.exists() {
         return None;
     }
@@ -409,14 +375,18 @@ pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<Res
 
     let plist = info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
-    let info = fields.map(|fields| metadata(&plist, fields));
-    if let Some(info) = &info {
+    let identifier = if include_icon {
+        let [identifier, icon_file] = read(&plist, |plist| {
+            [IDENTIFIER_KEY, ICON_FILE_KEY]
+                .map(|key| string(plist, key).map(|value| value.to_string()))
+        })
+        .unwrap_or_default();
         // Do not cache a read under a replacement file's revision.
         if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
             return None;
         }
         append_file_stamp(&mut revision, &resources.join("Assets.car"));
-        if let Some(name) = info.icon_file.as_deref().filter(|name| !name.is_empty()) {
+        if let Some(name) = icon_file.as_deref().filter(|name| !name.is_empty()) {
             let name = name.trim_start_matches('/');
             let path = if Path::new(name).extension().is_none_or(OsStr::is_empty) {
                 resources.join(format!("{name}.icns"))
@@ -425,27 +395,16 @@ pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<Res
             };
             append_file_stamp(&mut revision, &path);
         }
-    }
+        identifier
+    } else {
+        None
+    };
     revision.push('|');
     revision.push_str(&plist_stamp);
-    Some(ResourceProbe { revision, info })
-}
-
-fn metadata(path: &Path, fields: MetadataFields) -> Metadata {
-    read(path, |plist| {
-        let read_string = |key| string(plist, key).map(|value| value.to_string());
-        let mut metadata = Metadata {
-            identifier: read_string(IDENTIFIER_KEY),
-            icon_file: read_string(ICON_FILE_KEY),
-            ..Metadata::default()
-        };
-        if matches!(fields, MetadataFields::All) {
-            metadata.display_name = read_string(DISPLAY_NAME_KEY);
-            metadata.name = read_string(NAME_KEY);
-        }
-        metadata
+    Some(ResourceProbe {
+        revision,
+        identifier,
     })
-    .unwrap_or_default()
 }
 
 fn string(plist: &NSDictionary, key: &str) -> Option<objc2::rc::Retained<NSString>> {
@@ -733,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn icon_probe_uses_typed_metadata_and_keeps_legacy_entry_order() {
+    fn resource_probe_tracks_icon_assets_only_for_icon_lookups() {
         let fixture = Fixture::new();
         fixture.write_plist(
             "Icon.app/Contents/Info.plist",
@@ -751,39 +710,29 @@ mod tests {
         }
         let bundle = fixture.0.join("Icon.app");
         let resources = bundle.join("Contents/Resources");
-        let path = bundle.as_os_str().as_bytes();
-        let all = resource_probe(path, Some(MetadataFields::All)).unwrap();
-        let icon = resource_probe(path, Some(MetadataFields::Icon)).unwrap();
-        assert_eq!(icon.revision, all.revision);
-        let revision_paths = [
+        let url = fixture.url("Icon.app", true);
+        let icon = resource_probe(&url, true).unwrap();
+        let name = resource_probe(&url, false).unwrap();
+        let shared_paths = [
             bundle.clone(),
             resources.clone(),
             resources.join("en.lproj/InfoPlist.strings"),
             resources.join("ja.lproj/InfoPlist.strings"),
-            resources.join("Assets.car"),
-            resources.join("Icon.icns"),
-            bundle.join("Contents/Info.plist"),
         ];
-        assert_eq!(
-            icon.revision,
-            revision_paths
-                .each_ref()
+        let icon_paths = [resources.join("Assets.car"), resources.join("Icon.icns")];
+        let plist = bundle.join("Contents/Info.plist");
+        let stamps = |extra: &[PathBuf]| {
+            shared_paths
+                .iter()
+                .chain(extra)
+                .chain([&plist])
                 .map(|path| file_stamp(path))
+                .collect::<Vec<_>>()
                 .join("|")
-        );
-        let icon = icon.info.unwrap();
+        };
+        assert_eq!(icon.revision, stamps(&icon_paths));
+        assert_eq!(name.revision, stamps(&[]));
         assert_eq!(icon.identifier.as_deref(), Some(" com.example.icon "));
-        assert_eq!(icon.icon_file.as_deref(), Some("Icon"));
-        assert!(icon.display_name.is_none());
-        assert!(icon.name.is_none());
-        assert_eq!(
-            all.info.unwrap().entries().collect::<Vec<_>>(),
-            [
-                ("CFBundleDisplayName", "Display Name"),
-                ("CFBundleIconFile", "Icon"),
-                ("CFBundleIdentifier", " com.example.icon "),
-                ("CFBundleName", ""),
-            ]
-        );
+        assert!(name.identifier.is_none());
     }
 }

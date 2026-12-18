@@ -12,8 +12,7 @@ use objc2_foundation::{NSFileManager, NSLocale, NSNotificationCenter, NSString, 
 use crate::{
     ApplicationEventSubscription, bundle_identifier_matches,
     bundle_metadata::{
-        InstalledName, MAX_NAME_BYTES, MetadataFields, ResourceProbe, filesystem_path,
-        installed_name_at_url, resource_probe,
+        InstalledName, MAX_NAME_BYTES, ResourceProbe, installed_name_at_url, resource_probe,
     },
     copy_string, installed_application_url, observe_resource_changes,
     running_display_name_with_bundle_identifier,
@@ -107,12 +106,7 @@ impl ResourceSource for WorkspaceResources {
     }
 
     fn probe(&self, url: &NSURL, include_icon: bool) -> Option<ResourceProbe> {
-        let mut path = [0; libc::PATH_MAX as usize];
-        let path = filesystem_path(url, &mut path)?;
-        resource_probe(
-            path.to_bytes(),
-            include_icon.then_some(MetadataFields::Icon),
-        )
+        resource_probe(url, include_icon)
     }
 
     fn installed_info(&self, url: &NSURL, identifier_only: bool) -> InstalledName {
@@ -217,7 +211,7 @@ impl ResourceCache {
         let load = || {
             let info = if include_icon && let Some(probe) = &probe {
                 InstalledName {
-                    identifier: probe.info.as_ref().and_then(|info| info.identifier.clone()),
+                    identifier: probe.identifier.clone(),
                     display_name: None,
                 }
             } else {

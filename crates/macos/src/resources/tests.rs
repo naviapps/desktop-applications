@@ -9,8 +9,6 @@ use std::{
 use desktop_applications::RESOURCE_CACHE_CAPACITY;
 use objc2::{AnyThread, define_class, msg_send, rc::Weak};
 
-use crate::bundle_metadata::{Metadata, MetadataFields, installed_name_at_url, resource_probe};
-
 use super::*;
 
 const APP: &str = "com.example.app";
@@ -67,11 +65,9 @@ fn directory_url(path: &str) -> Retained<NSURL> {
 }
 
 fn probe(revision: &str, identifier: Option<&str>) -> ResourceProbe {
-    let mut info = Metadata::default();
-    info.identifier = identifier.map(str::to_owned);
     ResourceProbe {
         revision: revision.into(),
-        info: Some(info),
+        identifier: identifier.map(str::to_owned),
     }
 }
 
@@ -421,14 +417,7 @@ fn stale_registration_rejects_replaced_plists_and_recovers_after_reinstallation(
     let source = TestSource {
         running: &|_| running.get().map(str::to_owned),
         registered: &|_| Some(url.clone()),
-        probe: &|url, include_icon| {
-            let mut path = [0; libc::PATH_MAX as usize];
-            let path = crate::bundle_metadata::filesystem_path(url, &mut path)?;
-            resource_probe(
-                path.to_bytes(),
-                include_icon.then_some(MetadataFields::Icon),
-            )
-        },
+        probe: &resource_probe,
         load_info: &|url, identifier_only| {
             let info = installed_name_at_url(url, identifier_only).unwrap_or_default();
             if replace_on_load.replace(false) {
