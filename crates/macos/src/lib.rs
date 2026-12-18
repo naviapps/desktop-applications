@@ -10,8 +10,8 @@ pub use objc2_app_kit::{
     NSApplicationActivationPolicy, NSImage, NSRunningApplication, NSWorkspace,
     NSWorkspaceOpenConfiguration,
 };
+use objc2_foundation::{NSArray, NSRange, NSString};
 pub use objc2_foundation::{NSNotificationCenter, NSURL};
-use objc2_foundation::{NSRange, NSString};
 use std::ptr::NonNull;
 
 pub mod bundle_metadata;
@@ -103,10 +103,11 @@ fn regular_labels(applications: &[Retained<NSRunningApplication>]) -> Vec<Regula
 pub fn running_applications_with_bundle_identifier(
     bundle_identifier: &str,
 ) -> Vec<ApplicationSnapshot> {
-    matching_running_applications(bundle_identifier, bundle_candidates)
-        .iter()
-        .filter_map(|application| live_snapshot(application))
-        .collect()
+    autoreleasepool(|_| {
+        matching_running_applications(bundle_identifier, bundle_candidates)
+            .filter_map(|application| live_snapshot(&application))
+            .collect()
+    })
 }
 
 /// Returns matching applications' recorded names without loading launch dates.
@@ -115,8 +116,7 @@ pub fn running_display_names_with_bundle_identifier(
 ) -> Vec<Option<String>> {
     autoreleasepool(|_| {
         matching_running_applications(bundle_identifier, bundle_candidates)
-            .iter()
-            .map(|application| recorded_display_name(application))
+            .map(|application| recorded_display_name(&application))
             .collect()
     })
 }
@@ -129,9 +129,7 @@ pub fn running_display_name_with_bundle_identifier(
     autoreleasepool(|_| {
         let applications = matching_running_applications(bundle_identifier, bundle_candidates);
         first_usable_running_display_name(
-            applications
-                .iter()
-                .map(|application| recorded_display_name(application)),
+            applications.map(|application| recorded_display_name(&application)),
             maximum_bytes,
         )
     })
@@ -208,7 +206,7 @@ pub fn native_running_applications_with_bundle_identifier(
         let Some(identifier) = normalized_bundle_identifier(bundle_identifier) else {
             return Vec::new();
         };
-        bundle_candidates(&identifier)
+        bundle_candidates(&identifier).to_vec()
     })
 }
 
@@ -282,27 +280,25 @@ fn normalized_bundle_identifier(identifier: &str) -> Option<Retained<NSString>> 
         .map(NSString::from_str)
 }
 
-fn bundle_candidates(identifier: &NSString) -> Vec<Retained<NSRunningApplication>> {
-    NSRunningApplication::runningApplicationsWithBundleIdentifier(identifier).to_vec()
+fn bundle_candidates(identifier: &NSString) -> Retained<NSArray<NSRunningApplication>> {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(identifier)
 }
 
-fn matching_running_applications(
+fn matching_running_applications<I: IntoIterator<Item = Retained<NSRunningApplication>>>(
     bundle_identifier: &str,
-    lookup: impl FnOnce(&NSString) -> Vec<Retained<NSRunningApplication>>,
-) -> Vec<Retained<NSRunningApplication>> {
-    autoreleasepool(|_| {
-        let Some(identifier) = normalized_bundle_identifier(bundle_identifier) else {
-            return Vec::new();
-        };
-        let mut applications = lookup(&identifier);
-        applications.retain(|application| {
-            is_live(application)
-                && application
-                    .bundleIdentifier()
-                    .is_some_and(|actual| bundle_identifier_matches(&actual, &identifier))
-        });
-        applications
-    })
+    lookup: impl FnOnce(&NSString) -> I,
+) -> impl Iterator<Item = Retained<NSRunningApplication>> {
+    normalized_bundle_identifier(bundle_identifier)
+        .map(|identifier| {
+            lookup(&identifier).into_iter().filter(move |application| {
+                is_live(application)
+                    && application
+                        .bundleIdentifier()
+                        .is_some_and(|actual| bundle_identifier_matches(&actual, &identifier))
+            })
+        })
+        .into_iter()
+        .flatten()
 }
 
 fn recorded_display_name(application: &NSRunningApplication) -> Option<String> {

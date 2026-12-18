@@ -22,13 +22,17 @@ fn bundle_lookup_trims_input_and_compares_canonical_spelling() {
 
 #[test]
 fn bundle_lookup_preserves_live_candidates_and_recorded_names_in_order() {
+    autoreleasepool(|_| check_bundle_lookup_order());
+}
+
+fn check_bundle_lookup_order() {
     let identifier = "com.example.café";
     let matching = Some(identifier);
     let alternate_spelling = "com.example.cafe\u{301}";
     let localized_name = "  Localized 名  ";
     let applications = matching_running_applications("\tcom.example.café \n", |query| {
         assert_eq!(copy_string(query), identifier);
-        vec![
+        NSArray::from_retained_slice(&[
             application(0, matching, Some("Zero PID"), false),
             application(55, matching, None, false),
             application(-1, matching, Some("Negative PID"), false),
@@ -38,8 +42,9 @@ fn bundle_lookup_preserves_live_candidates_and_recorded_names_in_order() {
             application(67, Some("com.example.Café"), Some("Different Case"), false),
             application(13, matching, Some(" \n"), false),
             application(24, Some(alternate_spelling), Some(localized_name), false),
-        ]
-    });
+        ])
+    })
+    .collect::<Vec<_>>();
     let pids: Vec<_> = applications
         .iter()
         .map(|application| application.processIdentifier())
@@ -58,6 +63,20 @@ fn bundle_lookup_preserves_live_candidates_and_recorded_names_in_order() {
             Some(" \n".into()),
             Some(localized_name.into())
         ]
+    );
+
+    let candidates = matching_running_applications(identifier, |_| {
+        applications.into_iter().chain(std::iter::once_with(|| {
+            panic!("selection inspected a candidate after the first usable name");
+        }))
+    });
+    assert_eq!(
+        first_usable_running_display_name(
+            candidates.map(|application| recorded_display_name(&application)),
+            usize::MAX,
+        )
+        .as_deref(),
+        Some(localized_name)
     );
 }
 
@@ -95,13 +114,19 @@ fn running_name_selection_preserves_order_spelling_and_byte_limit() {
 
 #[test]
 fn invalid_bundle_queries_do_not_lookup_candidates() {
-    for invalid in ["", "\t\n", "com.example.\0app", "com.example.\napp"] {
-        let applications = matching_running_applications(invalid, |_| {
-            panic!("invalid bundle identifier reached AppKit")
-        });
-        assert!(applications.is_empty());
-    }
-    assert!(matching_running_applications("com.example.missing", |_| Vec::new()).is_empty());
+    autoreleasepool(|_| {
+        for invalid in ["", "\t\n", "com.example.\0app", "com.example.\napp"] {
+            let mut applications = matching_running_applications(invalid, |_| -> Vec<_> {
+                panic!("invalid bundle identifier reached AppKit")
+            });
+            assert!(applications.next().is_none());
+        }
+        assert!(
+            matching_running_applications("com.example.missing", |_| Vec::new())
+                .next()
+                .is_none()
+        );
+    });
 }
 
 #[test]

@@ -378,6 +378,25 @@ fn reconciliation_orders_mixed_transitions_when_the_foreground_pid_is_reused() {
             }
         );
     }
+    for selection in [
+        &[Lifecycle::Activated, Lifecycle::Deactivated][..],
+        &[Lifecycle::Launched],
+        &[Lifecycle::Terminated],
+        &[],
+    ] {
+        let (selected_state, selected_events) = previous
+            .reconcile_selected(&current, Some((selection, None)))
+            .unwrap();
+        assert_eq!(selected_state, state);
+        assert_eq!(
+            selected_events,
+            events
+                .iter()
+                .filter(|event| selection.contains(&event.lifecycle))
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+    }
     assert_eq!(state.reconcile(&current).unwrap(), (state, Vec::new()));
 }
 

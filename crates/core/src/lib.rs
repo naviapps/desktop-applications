@@ -212,11 +212,15 @@ impl ApplicationEventSelector {
         lifecycle: Lifecycle,
         identifier: Option<&ApplicationIdentifier>,
     ) -> bool {
-        self.lifecycles & (1 << lifecycle as u8) != 0
+        self.includes_lifecycle(lifecycle)
             && self
                 .identifier
                 .as_ref()
                 .is_none_or(|expected| Some(expected) == identifier)
+    }
+
+    fn includes_lifecycle(&self, lifecycle: Lifecycle) -> bool {
+        self.lifecycles & (1 << lifecycle as u8) != 0
     }
 }
 
@@ -383,6 +387,9 @@ fn lifecycle_events(
         (previous, current, Lifecycle::Terminated),
         (current, previous, Lifecycle::Launched),
     ] {
+        if selector.is_some_and(|filter| !filter.includes_lifecycle(lifecycle)) {
+            continue;
+        }
         for app in sample.applications.values() {
             if !other.contains_process(app.identity) {
                 record(app, lifecycle);

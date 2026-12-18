@@ -13,6 +13,7 @@ use objc2_foundation::{
 };
 use std::{
     ffi::{CStr, OsStr},
+    fmt::Write as _,
     fs::{self, OpenOptions},
     io::Read,
     os::unix::{
@@ -348,8 +349,15 @@ fn info_plist(bundle: &Path) -> PathBuf {
 }
 
 fn file_stamp(path: &Path) -> String {
-    fn stamp(file: &fs::Metadata) -> String {
-        format!(
+    let mut result = String::new();
+    append_file_stamp(&mut result, path);
+    result
+}
+
+fn append_file_stamp(revision: &mut String, path: &Path) {
+    fn append(revision: &mut String, file: &fs::Metadata) {
+        write!(
+            revision,
             "{}:{}:{}:{}:{}:{:?}",
             file.dev(),
             file.ino(),
@@ -358,20 +366,24 @@ fn file_stamp(path: &Path) -> String {
             file.mtime_nsec(),
             file.created().ok()
         )
+        .expect("writing to a String succeeds");
     }
 
-    let Ok(file) = path.symlink_metadata() else {
-        return "missing".into();
-    };
-    let mut revision = stamp(&file);
-    if file.is_symlink() {
-        let target = path
-            .metadata()
-            .map_or_else(|_| "missing".into(), |file| stamp(&file));
-        revision.push(':');
-        revision.push_str(&target);
+    if !revision.is_empty() {
+        revision.push('|');
     }
-    revision
+    let Ok(file) = path.symlink_metadata() else {
+        revision.push_str("missing");
+        return;
+    };
+    append(revision, &file);
+    if file.is_symlink() {
+        revision.push(':');
+        match path.metadata() {
+            Ok(target) => append(revision, &target),
+            Err(_) => revision.push_str("missing"),
+        }
+    }
 }
 
 pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<ResourceProbe> {
@@ -388,12 +400,12 @@ pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<Res
         .filter(|path| path.extension() == Some(OsStr::new("lproj")))
         .collect();
     localizations.sort_unstable();
-    let mut stamps = vec![file_stamp(bundle), file_stamp(&resources)];
-    stamps.extend(
-        localizations
-            .iter()
-            .map(|path| file_stamp(&path.join("InfoPlist.strings"))),
-    );
+    let mut revision = String::new();
+    append_file_stamp(&mut revision, bundle);
+    append_file_stamp(&mut revision, &resources);
+    for path in localizations {
+        append_file_stamp(&mut revision, &path.join("InfoPlist.strings"));
+    }
 
     let plist = info_plist(bundle);
     let plist_stamp = file_stamp(&plist);
@@ -403,7 +415,7 @@ pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<Res
         if info_plist(bundle) != plist || file_stamp(&plist) != plist_stamp {
             return None;
         }
-        stamps.push(file_stamp(&resources.join("Assets.car")));
+        append_file_stamp(&mut revision, &resources.join("Assets.car"));
         if let Some(name) = info.icon_file.as_deref().filter(|name| !name.is_empty()) {
             let name = name.trim_start_matches('/');
             let path = if Path::new(name).extension().is_none_or(OsStr::is_empty) {
@@ -411,14 +423,12 @@ pub fn resource_probe(path: &[u8], fields: Option<MetadataFields>) -> Option<Res
             } else {
                 resources.join(name)
             };
-            stamps.push(file_stamp(&path));
+            append_file_stamp(&mut revision, &path);
         }
     }
-    stamps.push(plist_stamp);
-    Some(ResourceProbe {
-        revision: stamps.join("|"),
-        info,
-    })
+    revision.push('|');
+    revision.push_str(&plist_stamp);
+    Some(ResourceProbe { revision, info })
 }
 
 fn metadata(path: &Path, fields: MetadataFields) -> Metadata {
@@ -733,11 +743,34 @@ mod tests {
 <key>CFBundleIconFile</key><string>Icon</string>
 <key>CFBundleDisplayName</key><string>Display Name</string>"#,
         );
+        for language in ["ja", "en"] {
+            fixture.write_plist(
+                &format!("Icon.app/Contents/Resources/{language}.lproj/InfoPlist.strings"),
+                "",
+            );
+        }
         let bundle = fixture.0.join("Icon.app");
+        let resources = bundle.join("Contents/Resources");
         let path = bundle.as_os_str().as_bytes();
         let all = resource_probe(path, Some(MetadataFields::All)).unwrap();
         let icon = resource_probe(path, Some(MetadataFields::Icon)).unwrap();
         assert_eq!(icon.revision, all.revision);
+        let revision_paths = [
+            bundle.clone(),
+            resources.clone(),
+            resources.join("en.lproj/InfoPlist.strings"),
+            resources.join("ja.lproj/InfoPlist.strings"),
+            resources.join("Assets.car"),
+            resources.join("Icon.icns"),
+            bundle.join("Contents/Info.plist"),
+        ];
+        assert_eq!(
+            icon.revision,
+            revision_paths
+                .each_ref()
+                .map(|path| file_stamp(path))
+                .join("|")
+        );
         let icon = icon.info.unwrap();
         assert_eq!(icon.identifier.as_deref(), Some(" com.example.icon "));
         assert_eq!(icon.icon_file.as_deref(), Some("Icon"));
