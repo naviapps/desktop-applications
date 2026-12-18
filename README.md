@@ -99,7 +99,11 @@ passive AppKit discovery for the current process. Its Cargo cache may fetch
 public registry crates independently of the workspace. For a shallow checkout,
 pass a complete local mirror or bundle to the consumer check.
 
+For a standalone run, set `tooling` to a checkout of the SDK Tooling revision
+pinned in `sdk-tooling.toml` and fetch the helper's locked dependencies first.
+
 ```sh
+mise exec -- cargo fetch --locked --manifest-path "$tooling/crates/cargo-registry/Cargo.toml"
 mise run sdk-tooling -- rust-c-consumers --language rust --git-source "$mirror"
 ```
 
