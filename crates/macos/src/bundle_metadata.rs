@@ -6,7 +6,7 @@ use objc2::{
     rc::autoreleasepool,
     runtime::{AnyObject, Bool},
 };
-use objc2_core_foundation::{CFBundle, CFURL};
+use objc2_core_foundation::CFBundle;
 use objc2_foundation::{
     NSBundle, NSCharacterSet, NSData, NSDictionary, NSFileManager, NSNotFound,
     NSPropertyListMutabilityOptions, NSPropertyListSerialization, NSString, NSURL,
@@ -42,58 +42,6 @@ pub struct InstalledName {
     pub display_name: Option<String>,
 }
 
-fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
-    let bundle = Path::new(OsStr::from_bytes(path));
-    let (identifier, names) = read(&info_plist(bundle), |plist| {
-        (
-            string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
-            name_values(plist),
-        )
-    })
-    .unwrap_or_default();
-    InstalledName {
-        identifier,
-        display_name: display_name(names, localization),
-    }
-}
-
-#[derive(Default)]
-struct SelectedBundle {
-    identifier: Option<String>,
-    display_name: Option<String>,
-    launch_lookup: Option<LaunchLookup>,
-}
-
-fn selected_bundle(path: &[u8], localization: Option<&[u8]>) -> SelectedBundle {
-    let (identifier, names) = autoreleasepool(|_| {
-        // SAFETY: The filesystem bytes remain readable for the call.
-        let url = unsafe {
-            CFURL::from_file_system_representation(
-                None,
-                path.as_ptr(),
-                path.len().try_into().ok()?,
-                true,
-            )
-        }?;
-        // The directory API reads fresh metadata and understands Foundation bundle layouts.
-        let dictionary = CFBundle::info_dictionary_in_directory(Some(&url))?;
-        // SAFETY: Core Foundation's property-list dictionary holds objects and is
-        // toll-free bridged to NSDictionary. Individual value types are checked below.
-        let plist = unsafe { dictionary.cast_unchecked::<AnyObject, AnyObject>() }.as_ref();
-        Some((
-            string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
-            name_values(plist),
-        ))
-    })
-    .unwrap_or_default();
-    let launch_lookup = identifier.as_deref().and_then(selected_launch_lookup);
-    SelectedBundle {
-        identifier,
-        display_name: display_name(names, localization),
-        launch_lookup,
-    }
-}
-
 pub struct SelectedBundleInfo {
     pub identifier: Option<String>,
     pub display_name: String,
@@ -107,25 +55,28 @@ pub fn selected_bundle_at_url(url: &NSURL) -> Option<SelectedBundleInfo> {
             return None;
         }
         let bundle = NSBundle::bundleWithURL(url)?;
-        let mut path = [0; libc::PATH_MAX as usize];
         let mut localized = [0; libc::PATH_MAX as usize];
-        let selected = filesystem_path(url, &mut path)
-            .map(|path| {
-                selected_bundle(path.to_bytes(), localization_path(&bundle, &mut localized))
+        // The directory API reads fresh metadata and understands Foundation bundle layouts.
+        let (identifier, names) = CFBundle::info_dictionary_in_directory(Some(url.as_ref()))
+            .map(|dictionary| {
+                // SAFETY: The plist dictionary holds objects and bridges to NSDictionary.
+                // Individual value types are checked when reading the property list.
+                let dictionary = unsafe { dictionary.cast_unchecked::<AnyObject, AnyObject>() };
+                bundle_names(dictionary.as_ref())
             })
             .unwrap_or_default();
-        let launch_target = match selected
-            .launch_lookup
+        let launch_target = match identifier
+            .as_deref()
+            .and_then(selected_launch_lookup)
             .filter(|_| has_application_extension(url))
         {
-            Some(LaunchLookup::Registered) => selected.identifier.clone(),
+            Some(LaunchLookup::Registered) => identifier.clone(),
             Some(LaunchLookup::Named) => url.path().map(|path| path.to_string()),
             None => None,
         };
         Some(SelectedBundleInfo {
-            identifier: selected.identifier,
-            display_name: selected
-                .display_name
+            identifier,
+            display_name: display_name(names, localization_path(&bundle, &mut localized))
                 .unwrap_or_else(|| bundle_filename(url)),
             launch_target,
         })
@@ -142,14 +93,17 @@ pub fn installed_name_at_url(url: &NSURL, identifier_only: bool) -> Option<Insta
         let mut localized = [0; libc::PATH_MAX as usize];
         let mut info = filesystem_path(url, &mut path)
             .map(|path| {
+                let bundle_path = Path::new(OsStr::from_bytes(path.to_bytes()));
                 if !identifier_only && let Some(bundle) = NSBundle::bundleWithURL(url) {
-                    return installed_name(
-                        path.to_bytes(),
-                        localization_path(&bundle, &mut localized),
-                    );
+                    let localization = localization_path(&bundle, &mut localized);
+                    let (identifier, names) =
+                        read(&info_plist(bundle_path), bundle_names).unwrap_or_default();
+                    return InstalledName {
+                        identifier,
+                        display_name: display_name(names, localization),
+                    };
                 }
-                let plist = info_plist(Path::new(OsStr::from_bytes(path.to_bytes())));
-                let identifier = read(&plist, |plist| {
+                let identifier = read(&info_plist(bundle_path), |plist| {
                     string(plist, IDENTIFIER_KEY).map(|value| value.to_string())
                 })
                 .flatten();
@@ -177,12 +131,13 @@ fn bundle_filename(url: &NSURL) -> String {
         .map_or_else(String::new, |name| name.to_string())
 }
 
-fn localization_path<'a>(bundle: &NSBundle, buffer: &'a mut [u8]) -> Option<&'a [u8]> {
+fn localization_path<'a>(bundle: &NSBundle, buffer: &'a mut [u8]) -> Option<&'a Path> {
     let resource = bundle.URLForResource_withExtension(
         Some(&NSString::from_str("InfoPlist")),
         Some(&NSString::from_str("strings")),
     )?;
-    filesystem_path(&resource, buffer).map(CStr::to_bytes)
+    let path = filesystem_path(&resource, buffer)?;
+    Some(Path::new(OsStr::from_bytes(path.to_bytes())))
 }
 
 pub(crate) fn has_application_extension(url: &NSURL) -> bool {
@@ -217,12 +172,19 @@ fn name_values(plist: &NSDictionary) -> [Option<String>; 2] {
     [DISPLAY_NAME_KEY, NAME_KEY].map(|key| bounded_string(plist, key))
 }
 
+fn bundle_names(plist: &NSDictionary) -> (Option<String>, [Option<String>; 2]) {
+    (
+        string(plist, IDENTIFIER_KEY).map(|value| value.to_string()),
+        name_values(plist),
+    )
+}
+
 fn display_name(
     [display_name, name]: [Option<String>; 2],
-    localization: Option<&[u8]>,
+    localization: Option<&Path>,
 ) -> Option<String> {
     let [localized_display_name, localized_name] = localization
-        .and_then(|path| read(Path::new(OsStr::from_bytes(path)), name_values))
+        .and_then(|path| read(path, name_values))
         .unwrap_or_default();
     select_display_name([localized_display_name, display_name, localized_name, name])
 }
@@ -687,6 +649,36 @@ mod tests {
             assert_eq!(
                 selected.launch_target,
                 launches.then(|| url.path().unwrap().to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn selected_lookup_reads_relative_and_file_reference_urls() {
+        let fixture = Fixture::new();
+        let bundle = "Selected # %2F Cafe\u{301}.app";
+        fixture.write_plist(
+            &format!("{bundle}/Contents/Info.plist"),
+            "<key>CFBundleIdentifier</key><string>com.example.selected</string>
+             <key>CFBundleDisplayName</key><string>Selected Copy</string>",
+        );
+        let url = fixture.url(bundle, true);
+        let relative = NSURL::fileURLWithPath_isDirectory_relativeToURL(
+            &NSString::from_str(bundle),
+            true,
+            Some(&fixture.url("", true)),
+        );
+        for url in [
+            relative,
+            fixture.url(bundle, false),
+            url.fileReferenceURL().unwrap(),
+        ] {
+            let selected = selected_bundle_at_url(&url).unwrap();
+            assert_eq!(selected.identifier.as_deref(), Some("com.example.selected"));
+            assert_eq!(selected.display_name, "Selected Copy");
+            assert_eq!(
+                selected.launch_target.as_deref(),
+                Some("com.example.selected")
             );
         }
     }
