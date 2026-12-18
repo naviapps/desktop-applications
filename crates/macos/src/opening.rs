@@ -5,7 +5,7 @@ use std::{
 
 use block2::RcBlock;
 use desktop_applications::{
-    IdentifierKind, LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_application_launch,
+    LaunchLookup, LaunchTargetKind, RegistrationFailure, plan_application_launch,
 };
 use objc2::{
     MainThreadMarker, Message,
@@ -16,8 +16,7 @@ use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfigurat
 use objc2_foundation::{NSError, NSFileManager, NSString, NSURL};
 
 use crate::{
-    bundle_metadata, bundle_metadata::has_application_extension, installed_application_url,
-    installed_application_urls,
+    bundle_metadata, bundle_metadata::has_application_extension, normalized_bundle_identifier,
 };
 
 /// Conventional macOS application search locations, in lookup order.
@@ -100,8 +99,12 @@ pub fn resolve_application_opening(
 ) -> Result<ResolvedApplicationOpening, ApplicationOpeningError> {
     autoreleasepool(|_| {
         OpeningResolver {
-            preferred: &|identifier| installed_application_url(workspace, identifier),
-            registrations: &|identifier| installed_application_urls(workspace, identifier),
+            preferred: &|identifier| workspace.URLForApplicationWithBundleIdentifier(identifier),
+            registrations: &|identifier| {
+                workspace
+                    .URLsForApplicationsWithBundleIdentifier(identifier)
+                    .to_vec()
+            },
             path_is_directory: &path_is_directory,
             can_open_bundle: &bundle_metadata::can_open_url,
             is_cancelled: &is_cancelled,
@@ -149,10 +152,10 @@ use ApplicationOpeningError as OpeningError;
 use ApplicationOpeningSource as OpeningSource;
 
 struct OpeningResolver<'a> {
-    preferred: &'a dyn Fn(&str) -> Option<Retained<NSURL>>,
-    registrations: &'a dyn Fn(&str) -> Vec<Retained<NSURL>>,
+    preferred: &'a dyn Fn(&NSString) -> Option<Retained<NSURL>>,
+    registrations: &'a dyn Fn(&NSString) -> Vec<Retained<NSURL>>,
     path_is_directory: &'a dyn Fn(&NSURL) -> Option<bool>,
-    can_open_bundle: &'a dyn Fn(&NSURL, Option<&str>) -> bool,
+    can_open_bundle: &'a dyn Fn(&NSURL, Option<&NSString>) -> bool,
     is_cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -168,7 +171,8 @@ impl OpeningResolver<'_> {
                 expected_identifier,
                 configuration,
             } => {
-                self.validate_bundle(url, expected_identifier)?;
+                let expected = expected_identifier.map(NSString::from_str);
+                self.validate_bundle(url, expected.as_deref())?;
                 (url.retain(), configuration.retain(), OpeningSource::Bundle)
             }
             ApplicationOpeningTarget::Registered {
@@ -206,7 +210,11 @@ impl OpeningResolver<'_> {
         }
     }
 
-    fn validate_bundle(&self, url: &NSURL, expected: Option<&str>) -> Result<(), OpeningError> {
+    fn validate_bundle(
+        &self,
+        url: &NSURL,
+        expected: Option<&NSString>,
+    ) -> Result<(), OpeningError> {
         if !url.isFileURL() || !has_application_extension(url) {
             return Err(OpeningError::Bundle(
                 RegistrationFailure::InvalidApplicationBundleUrl,
@@ -228,7 +236,7 @@ impl OpeningResolver<'_> {
     fn validate_contents(
         &self,
         url: &NSURL,
-        expected: Option<&str>,
+        expected: Option<&NSString>,
         failure: impl FnOnce(RegistrationFailure) -> OpeningError,
     ) -> Result<(), OpeningError> {
         let can_open = (self.can_open_bundle)(url, expected);
@@ -241,9 +249,9 @@ impl OpeningResolver<'_> {
     }
 
     fn resolve_registered(&self, identifier: &str) -> Result<Retained<NSURL>, OpeningError> {
-        let identifier = IdentifierKind::Bundle
-            .normalized_value(identifier)
-            .map_err(|_| OpeningError::Bundle(RegistrationFailure::InvalidBundleIdentifier))?;
+        let identifier = normalized_bundle_identifier(identifier).ok_or(OpeningError::Bundle(
+            RegistrationFailure::InvalidBundleIdentifier,
+        ))?;
 
         let mut tried = HashSet::new();
         let mut first_stale = None;
@@ -253,7 +261,7 @@ impl OpeningResolver<'_> {
             if !tried.insert(standardized) {
                 return Ok(None);
             }
-            match self.validate_bundle(&url, Some(identifier)) {
+            match self.validate_bundle(&url, Some(&identifier)) {
                 Ok(()) => Ok(Some(url)),
                 Err(OpeningError::Bundle(error)) if error.fallback().try_another_registration => {
                     first_stale.get_or_insert(error);
@@ -263,13 +271,13 @@ impl OpeningResolver<'_> {
             }
         };
 
-        if let Some(preferred) = (self.preferred)(identifier)
+        if let Some(preferred) = (self.preferred)(&identifier)
             && let Some(resolved) = attempt(preferred)?
         {
             return Ok(resolved);
         }
         self.check_cancelled()?;
-        let registrations = (self.registrations)(identifier);
+        let registrations = (self.registrations)(&identifier);
         self.check_cancelled()?;
         for candidate in registrations {
             if let Some(resolved) = attempt(candidate)? {

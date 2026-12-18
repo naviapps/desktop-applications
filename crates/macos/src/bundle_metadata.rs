@@ -194,7 +194,7 @@ fn bounded_string(plist: &NSDictionary, key: &str) -> Option<String> {
     (value.len() <= MAX_NAME_BYTES).then_some(value)
 }
 
-pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&str>) -> bool {
+pub(crate) fn can_open_url(url: &NSURL, expected_identifier: Option<&NSString>) -> bool {
     let mut buffer = [0; libc::PATH_MAX as usize];
     filesystem_path(url, &mut buffer).is_some_and(|path| can_open(path, expected_identifier))
 }
@@ -214,7 +214,7 @@ fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
     CStr::from_bytes_until_nul(buffer).ok()
 }
 
-fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
+fn can_open(path: &CStr, expected_identifier: Option<&NSString>) -> bool {
     autoreleasepool(|_| {
         let directory = Path::new(OsStr::from_bytes(path.to_bytes()));
         if !directory.is_absolute() {
@@ -223,9 +223,8 @@ fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
         if let Some(expected) = expected_identifier {
             // The identifier must come from fresh bytes, before consulting NSBundle's cache.
             let matches = read(&info_plist(directory), |plist| {
-                let expected = NSString::from_str(expected);
                 string(plist, IDENTIFIER_KEY)
-                    .is_some_and(|identifier| bundle_identifier_matches(&identifier, &expected))
+                    .is_some_and(|identifier| bundle_identifier_matches(&identifier, expected))
             });
             if matches != Some(true) {
                 return false;

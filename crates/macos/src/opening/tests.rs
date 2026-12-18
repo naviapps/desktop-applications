@@ -23,7 +23,7 @@ fn direct_opening_retains_the_exact_url_and_configuration_and_keeps_optional_ide
     let expected = Cell::new(None);
     let resolver = OpeningResolver {
         can_open_bundle: &|_, identifier| {
-            expected.set(identifier.map(str::to_owned));
+            expected.set(identifier.map(ToString::to_string));
             true
         },
         ..resolver()
@@ -47,15 +47,16 @@ fn direct_opening_retains_the_exact_url_and_configuration_and_keeps_optional_ide
 fn valid_preferred_registration_never_queries_secondaries() {
     let preferred = directory_url("/fixtures/Preferred.app");
     let configuration = NSWorkspaceOpenConfiguration::configuration();
+    let bundle_identifier = NSString::from_str("com.Example.App");
     let resolver = OpeningResolver {
         preferred: &|identifier| {
-            assert_eq!(identifier, "com.Example.App");
+            assert_eq!(identifier, &*bundle_identifier);
             Some(preferred.clone())
         },
         registrations: &|_| panic!("the preferred installation already resolved"),
         can_open_bundle: &|url, identifier| {
             assert!(ptr::eq(url, &*preferred));
-            assert_eq!(identifier, Some("com.Example.App"));
+            assert_eq!(identifier, Some(&*bundle_identifier));
             true
         },
         ..resolver()
@@ -77,11 +78,13 @@ fn stale_registrations_dedupe_standardized_urls_and_report_the_first_failure() {
     let duplicate = directory_url("/fixtures/Other/../Stale.app");
     let invalid = directory_url("/fixtures/Invalid.app");
     let valid = directory_url("/fixtures/Valid.app");
+    let bundle_identifier = NSString::from_str("com.Example.App");
     let make_valid = Cell::new(false);
     let stale_checks = Cell::new(0);
     let resolver = OpeningResolver {
         preferred: &|_| Some(stale.clone()),
-        registrations: &|_| {
+        registrations: &|identifier| {
+            assert_eq!(identifier, &*bundle_identifier);
             vec![
                 duplicate.clone(),
                 invalid.clone(),
@@ -99,11 +102,14 @@ fn stale_registrations_dedupe_standardized_urls_and_report_the_first_failure() {
             "/fixtures/Unvisited.app" if make_valid.get() => panic!("first valid candidate wins"),
             _ => None,
         },
-        can_open_bundle: &|url, _| make_valid.get() && ptr::eq(url, &*valid),
+        can_open_bundle: &|url, identifier| {
+            assert_eq!(identifier, Some(&*bundle_identifier));
+            make_valid.get() && ptr::eq(url, &*valid)
+        },
         ..resolver()
     };
 
-    let result = resolver.resolve_registered("com.example.app");
+    let result = resolver.resolve_registered(" com.Example.App ");
     assert_eq!(
         result,
         Err(OpeningError::Bundle(
@@ -113,7 +119,7 @@ fn stale_registrations_dedupe_standardized_urls_and_report_the_first_failure() {
     assert_eq!(stale_checks.get(), 1);
 
     make_valid.set(true);
-    let resolved = resolver.resolve_registered("com.example.app").unwrap();
+    let resolved = resolver.resolve_registered(" com.Example.App ").unwrap();
     assert!(ptr::eq(&*resolved, &*valid));
     assert_eq!(stale_checks.get(), 2);
 }
