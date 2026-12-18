@@ -42,7 +42,7 @@ pub struct InstalledName {
     pub display_name: Option<String>,
 }
 
-pub fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
+fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName {
     let bundle = Path::new(OsStr::from_bytes(path));
     let (identifier, names) = read(&info_plist(bundle), |plist| {
         (
@@ -58,13 +58,13 @@ pub fn installed_name(path: &[u8], localization: Option<&[u8]>) -> InstalledName
 }
 
 #[derive(Default)]
-pub struct SelectedBundle {
-    pub identifier: Option<String>,
-    pub display_name: Option<String>,
-    pub launch_lookup: Option<LaunchLookup>,
+struct SelectedBundle {
+    identifier: Option<String>,
+    display_name: Option<String>,
+    launch_lookup: Option<LaunchLookup>,
 }
 
-pub fn selected_bundle(path: &[u8], localization: Option<&[u8]>) -> SelectedBundle {
+fn selected_bundle(path: &[u8], localization: Option<&[u8]>) -> SelectedBundle {
     let (identifier, names) = autoreleasepool(|_| {
         // SAFETY: The filesystem bytes remain readable for the call.
         let url = unsafe {
@@ -252,7 +252,7 @@ fn filesystem_path<'a>(url: &NSURL, buffer: &'a mut [u8]) -> Option<&'a CStr> {
     CStr::from_bytes_until_nul(buffer).ok()
 }
 
-pub fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
+fn can_open(path: &CStr, expected_identifier: Option<&str>) -> bool {
     autoreleasepool(|_| {
         let directory = Path::new(OsStr::from_bytes(path.to_bytes()));
         if !directory.is_absolute() {

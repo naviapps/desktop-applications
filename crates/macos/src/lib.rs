@@ -110,17 +110,6 @@ pub fn running_applications_with_bundle_identifier(
     })
 }
 
-/// Returns matching applications' recorded names without loading launch dates.
-pub fn running_display_names_with_bundle_identifier(
-    bundle_identifier: &str,
-) -> Vec<Option<String>> {
-    autoreleasepool(|_| {
-        matching_running_applications(bundle_identifier, bundle_candidates)
-            .map(|application| recorded_display_name(&application))
-            .collect()
-    })
-}
-
 /// Returns the first usable recorded name whose UTF-8 length fits the limit.
 pub fn running_display_name_with_bundle_identifier(
     bundle_identifier: &str,
