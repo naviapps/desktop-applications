@@ -69,7 +69,7 @@ invalidation, observer removal, and resource ownership.
 ## Run with VM Runner
 
 Use [VM Runner local verification](https://github.com/naviapps/vm-runner/blob/main/docs/LOCAL-VERIFICATION.md)
-with an owned Tart profile, a logged-in GUI user, Xcode developer tools, Python 3,
+with an owned Tart profile, a logged-in GUI user, Xcode developer tools,
 and an available execution lease. Build for the guest architecture on the host,
 then transfer the two binaries and their source and hash records to the offline
 guest. The example targets an arm64 guest and runs the full acceptance.
@@ -82,19 +82,13 @@ set -e
 cd "$sdk"
 stage=$(/usr/bin/mktemp -d)
 trap '/bin/rm -rf "$stage"' EXIT
-python3 -B -m vm_runner.workspace_snapshot "$sdk" > "$stage/source-snapshot.json"
-snapshot_sha256=$(python3 -c '
-import json, sys
-with open(sys.argv[1]) as f:
-    snapshot = json.load(f)
-if snapshot["dirty"]:
-    sys.exit("Use a clean SDK checkout")
-print(snapshot["snapshotSha256"])
-' "$stage/source-snapshot.json")
+vm-runner snapshot-workspace "$sdk" > "$stage/source-snapshot.json"
+test "$(/usr/bin/plutil -extract dirty raw -expect bool -o - "$stage/source-snapshot.json")" = false
+snapshot_sha256=$(/usr/bin/plutil -extract snapshotSha256 raw -expect string -o - "$stage/source-snapshot.json")
 MACOSX_DEPLOYMENT_TARGET=26.0 MISE_SKILLS_AUTO_SYNC=false mise exec -- cargo build \
   -p desktop-applications-macos-acceptance --bins --locked --offline \
   --target aarch64-apple-darwin --target-dir "$stage/build"
-python3 -B -m vm_runner.workspace_snapshot "$sdk" > "$stage/after-build.json"
+vm-runner snapshot-workspace "$sdk" > "$stage/after-build.json"
 /usr/bin/cmp "$stage/source-snapshot.json" "$stage/after-build.json"
 for binary in desktop-applications-macos-host desktop-applications-macos-target; do
   /bin/cp "$stage/build/aarch64-apple-darwin/debug/$binary" "$stage/"
@@ -127,15 +121,11 @@ vm-runner --config "$config" verify-workspace macos-26 \
     printf "%s  %s\n" "$1" "$stage/fixture.tar" | /usr/bin/shasum -a 256 -c -
     /usr/bin/tar -xf "$stage/fixture.tar" -C "$stage"
     (cd "$stage" && /usr/bin/shasum -a 256 -c SHA256SUMS)
-    /usr/bin/python3 -c '\''
-import json, os, sys
-with open(sys.argv[1]) as f:
-    source = json.load(f)
-if source["snapshotSha256"] != sys.argv[2] or source["dirty"] or (
-    source["commit"], source["contentSha256"]
-) != (os.environ["VM_RUNNER_SOURCE_COMMIT"], os.environ["VM_RUNNER_SOURCE_FINGERPRINT"]):
-    sys.exit("Fixture archive does not match the captured workspace")
-'\'' "$stage/source-snapshot.json" "$2"
+    source="$stage/source-snapshot.json"
+    test "$(/usr/bin/plutil -extract snapshotSha256 raw -expect string -o - "$source")" = "$2"
+    test "$(/usr/bin/plutil -extract dirty raw -expect bool -o - "$source")" = false
+    test "$(/usr/bin/plutil -extract commit raw -expect string -o - "$source")" = "$VM_RUNNER_SOURCE_COMMIT"
+    test "$(/usr/bin/plutil -extract contentSha256 raw -expect string -o - "$source")" = "$VM_RUNNER_SOURCE_FINGERPRINT"
     /bin/cp "$stage/source-snapshot.json" "$stage/SHA256SUMS" "$VM_RUNNER_ARTIFACTS_DIR/"
     /usr/bin/sw_vers -productVersion
     "$stage/desktop-applications-macos-host"

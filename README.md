@@ -99,11 +99,9 @@ passive AppKit discovery for the current process. Its Cargo cache may fetch
 public registry crates independently of the workspace. For a shallow checkout,
 pass a complete local mirror or bundle to the consumer check.
 
-For a standalone run, set `tooling` to a checkout of the SDK Tooling revision
-pinned in `sdk-tooling.toml` and fetch the helper's locked dependencies first.
+For a standalone run, use the SDK Tooling revision pinned in `sdk-tooling.toml`.
 
 ```sh
-mise exec -- cargo fetch --locked --manifest-path "$tooling/crates/cargo-registry/Cargo.toml"
 mise run sdk-tooling -- rust-c-consumers --language rust --git-source "$mirror"
 ```
 
@@ -122,20 +120,15 @@ gh workflow run check-sdk-distribution.yml -R naviapps/sdk-tooling \
 Use the [owned macOS fixture guide](fixtures/acceptance/macos/README.md) for
 application lifecycle, resources and opening cancellation.
 
-On an owned, isolated Windows x64 or Windows 11 ARM64 worker, use native Python,
-Rust and MSVC with the `x86_64-pc-windows-msvc` Rust target and MSVC libraries.
-Review [`mise.toml`](mise.toml), then install the pinned Python and uv from the SDK
-root.
+On an owned, isolated Windows x64 or Windows 11 ARM64 worker, use native Rust
+and MSVC with the `x86_64-pc-windows-msvc` Rust target and MSVC libraries.
+Review [`mise.toml`](mise.toml) and run the pinned SDK Tooling task from the SDK
+root. Mise installs and caches the native CLI.
 
 ```powershell
 mise trust mise.toml
-mise install python uv
 mise run --skip-tools sdk-tooling -- windows-rust
 ```
-
-A pre-provisioned worker can run the same fixture through
-`python -I -B "$tooling/ci/run_sdk_tooling.py" windows-rust`. Set `$tooling` to a
-checkout of the revision pinned in `sdk-tooling.toml`.
 
 The gate runs locked Rust x64 tests and Clippy, then checks application discovery,
 observation and termination with an owned Win32 child. Run it from a clean
