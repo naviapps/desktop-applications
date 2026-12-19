@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 use desktop_applications::{ApplicationResourceCache, ApplicationResourceIdentity, IdentifierKind};
 use dispatch2::MainThreadBound;
@@ -148,14 +148,8 @@ enum Resource {
 }
 
 #[derive(Default)]
-struct CachedResources {
-    policy: ApplicationResourceCache,
-    values: HashMap<u64, Rc<Resource>>,
-}
-
-#[derive(Default)]
 struct ResourceCache {
-    state: RefCell<CachedResources>,
+    state: RefCell<ApplicationResourceCache<Rc<Resource>>>,
 }
 
 impl ResourceCache {
@@ -181,19 +175,10 @@ impl ResourceCache {
     }
 
     fn invalidate(&self, identifier: Option<&str>) {
-        let retired = {
-            let mut state = self.state.borrow_mut();
-            let Ok(generations) = state
-                .policy
-                .invalidate(identifier.map(|identifier| (IdentifierKind::Bundle, identifier)))
-            else {
-                return;
-            };
-            generations
-                .into_iter()
-                .filter_map(|generation| state.values.remove(&generation))
-                .collect::<Vec<_>>()
-        };
+        let retired = self
+            .state
+            .borrow_mut()
+            .invalidate(identifier.map(|identifier| (IdentifierKind::Bundle, identifier)));
         drop(retired);
     }
 
@@ -264,38 +249,25 @@ impl ResourceCache {
         identity: ApplicationResourceIdentity<'_>,
         load: impl FnOnce() -> Option<Resource>,
     ) -> Option<Rc<Resource>> {
-        let resolution = {
-            let mut state = self.state.borrow_mut();
-            state.policy.resolve(identity).map(|resolution| {
-                let retired = resolution
-                    .evicted_generation
-                    .and_then(|generation| state.values.remove(&generation));
-                (resolution.generation, retired)
-            })
-        };
-        let Ok((generation, retired)) = resolution else {
+        let resolution = self.state.borrow_mut().resolve(identity);
+        let Ok(resolution) = resolution else {
             return load().map(Rc::new);
         };
-        if let Some(retired) = retired {
+        let generation = resolution.generation;
+        if let Some(retired) = resolution.retired {
             // Releasing an evicted native image can reenter this cache.
             drop(retired);
-            if !self.state.borrow_mut().policy.check_load(generation, false) {
+            if !self.state.borrow().contains_generation(generation) {
                 return None;
             }
         }
-        let cached = self.state.borrow().values.get(&generation).cloned();
+        let cached = self.state.borrow().get(generation).cloned();
         if cached.is_some() {
             return cached;
         }
         let value = Rc::new(load()?);
-        let previous = {
-            let mut state = self.state.borrow_mut();
-            if !state.policy.check_load(generation, true) {
-                return None;
-            }
-            state.values.insert(generation, Rc::clone(&value))
-        };
-        drop(previous);
+        let admission = self.state.borrow_mut().admit(generation, Rc::clone(&value));
+        drop(admission.ok()?);
         Some(value)
     }
 }

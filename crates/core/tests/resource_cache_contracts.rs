@@ -18,16 +18,21 @@ fn a_missing_value_is_retried_and_retired_generations_cannot_be_admitted() {
     let missed = cache.resolve(resource).unwrap().generation;
     let retry = cache.resolve(resource).unwrap();
     assert!(missed < retry.generation);
-    assert_eq!(retry.evicted_generation, Some(missed));
-    assert!(!cache.check_load(missed, true));
-    assert!(cache.check_load(retry.generation, true));
+    assert_eq!(retry.retired, None);
+    assert_eq!(cache.admit(missed, "stale"), Err("stale"));
+    assert_eq!(cache.admit(retry.generation, "loaded"), Ok(None));
+    assert_eq!(
+        cache.admit(retry.generation, "refreshed"),
+        Ok(Some("loaded"))
+    );
 
     let hit = cache.resolve(resource).unwrap();
     assert_eq!(hit.generation, retry.generation);
-    assert_eq!(hit.evicted_generation, None);
-    assert_eq!(cache.invalidate(None).unwrap(), [hit.generation]);
+    assert_eq!(hit.retired, None);
+    assert_eq!(cache.get(hit.generation), Some(&"refreshed"));
+    assert_eq!(cache.invalidate(None).unwrap(), ["refreshed"]);
     assert!(cache.resolve(resource).unwrap().generation > hit.generation);
-    assert!(!cache.check_load(hit.generation, true));
+    assert_eq!(cache.admit(hit.generation, "stale"), Err("stale"));
 }
 
 #[test]
@@ -53,20 +58,24 @@ fn cache_keys_use_exact_spelling_for_every_identity_component() {
     let mut generations = Vec::new();
     for resource in [original, identifier, location, variant] {
         let resolved = cache.resolve(resource).unwrap();
-        assert!(resolved.evicted_generation.is_none());
+        assert!(resolved.retired.is_none());
         let next = resolved.generation;
-        assert!(cache.check_load(next, true));
+        assert_eq!(cache.admit(next, next), Ok(None));
         generations.push(next);
     }
 
     let revised = cache.resolve(revision).unwrap();
-    assert_eq!(revised.evicted_generation, Some(generations[0]));
+    assert_eq!(revised.retired, Some(generations[0]));
+    assert_eq!(
+        cache.admit(revised.generation, revised.generation),
+        Ok(None)
+    );
     let invalidated = cache.invalidate(Some(original.identifier)).unwrap();
     assert_eq!(
         invalidated,
         [generations[2], generations[3], revised.generation]
     );
-    assert!(cache.check_load(generations[1], false));
+    assert_eq!(cache.get(generations[1]), Some(&generations[1]));
 }
 
 #[test]
@@ -74,7 +83,7 @@ fn rejected_keys_and_identifier_filters_leave_ready_generations_current() {
     let mut cache = ApplicationResourceCache::default();
     let resource = resource();
     let initial = cache.resolve(resource).unwrap().generation;
-    assert!(cache.check_load(initial, true));
+    assert_eq!(cache.admit(initial, initial), Ok(None));
 
     for invalid in [
         ApplicationResourceIdentity {
@@ -119,5 +128,5 @@ fn rejected_keys_and_identifier_filters_leave_ready_generations_current() {
         [initial]
     );
     assert_eq!(cache.resolve(resource).unwrap().generation, initial + 1);
-    assert!(!cache.check_load(initial, true));
+    assert_eq!(cache.admit(initial, initial), Err(initial));
 }

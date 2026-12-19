@@ -30,10 +30,11 @@ desktop-applications-windows = { git = "https://github.com/naviapps/desktop-appl
 
 The [shared crate](crates/core/src/lib.rs) normalizes identifiers and validates
 an observed application against the recorded process identity. Construct a
-borrowed `ApplicationResourceIdentity` and use
-`ApplicationResourceCache::resolve`, `invalidate` and `check_load` to track
-resource generations. Ready hits reuse their generation without copying the
-installation key.
+borrowed `ApplicationResourceIdentity` and use `ApplicationResourceCache<T>` to
+own loaded values and their generations. Resolve a resource, get its cached
+value or admit a loaded value for the current generation. Ready hits reuse their
+generation without copying the installation key. Cache operations return retired
+values so adapters can release native resources outside a cache borrow or lock.
 
 ### macOS
 

@@ -365,13 +365,35 @@ define_class!(
     struct InvalidatingImage;
 );
 
+fn invalidating_image(cache: &Rc<ResourceCache>) -> Retained<NSImage> {
+    let image = InvalidatingImage::alloc().set_ivars(InvalidateOnRelease(Rc::downgrade(cache)));
+    // SAFETY: This calls NSImage's initializer on an instance of its fixture subclass.
+    let image: Retained<InvalidatingImage> = unsafe { msg_send![super(image), init] };
+    Retained::into_super(image)
+}
+
+#[test]
+fn releasing_an_invalidated_icon_can_invalidate_remaining_entries() {
+    let cache = Rc::new(ResourceCache::default());
+    let image = invalidating_image(&cache);
+    let weak_image = Weak::from_retained(&image);
+    let image = Cell::new(Some(image));
+    let first = TestSource {
+        load_icon: &|_| image.take(),
+        ..source()
+    };
+    assert!(cache.icon(&first, APP).is_some());
+    let other = cache.icon(&source(), OTHER).unwrap();
+
+    cache.invalidate(Some(APP));
+    assert!(weak_image.load().is_none());
+    assert!(!ptr::eq(&*other, &*cache.icon(&source(), OTHER).unwrap()));
+}
+
 #[test]
 fn releasing_an_evicted_icon_can_invalidate_before_the_next_load() {
     let cache = Rc::new(ResourceCache::default());
-    let image = InvalidatingImage::alloc().set_ivars(InvalidateOnRelease(Rc::downgrade(&cache)));
-    // SAFETY: This calls NSImage's initializer on an instance of its fixture subclass.
-    let image: Retained<InvalidatingImage> = unsafe { msg_send![super(image), init] };
-    let image = Retained::into_super(image);
+    let image = invalidating_image(&cache);
     let weak_image = Weak::from_retained(&image);
     let image = Cell::new(Some(image));
     let first = TestSource {

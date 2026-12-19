@@ -1,4 +1,4 @@
-//! Owned bounded resource metadata and load admission; native values stay in adapters.
+//! Bounded resources with generation-based load admission.
 use crate::{ApplicationIdentifier, IdentifierKind};
 
 pub const RESOURCE_CACHE_CAPACITY: usize = 128;
@@ -12,27 +12,37 @@ pub struct ApplicationResourceIdentity<'a> {
     pub variant: &'a str,
 }
 
-struct Entry {
+struct Entry<T> {
     identifier: ApplicationIdentifier,
     location: String,
     revision: String,
     variant: String,
     generation: u64,
-    loaded: bool,
+    value: Option<T>,
 }
 
-/// One independently owned metadata cache. No caller can replace its internal state.
-#[derive(Default)]
-pub struct ApplicationResourceCache {
+/// An independently owned cache of adapter-provided values.
+pub struct ApplicationResourceCache<T> {
     generation: u64,
-    entries: Vec<Entry>,
+    entries: Vec<Entry<T>>,
 }
 
-/// Resolving a resource can retire at most one generation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ApplicationResourceResolution {
+impl<T> Default for ApplicationResourceCache<T> {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            entries: Vec::new(),
+        }
+    }
+}
+
+/// Resolving a resource can retire at most one cached value. Release that
+/// value after leaving any synchronization or borrow guard around the cache.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
+pub struct ApplicationResourceResolution<T> {
     pub generation: u64,
-    pub evicted_generation: Option<u64>,
+    pub retired: Option<T>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,19 +52,34 @@ pub enum ResourceCacheError {
     GenerationExhausted,
 }
 
-impl ApplicationResourceCache {
-    /// Checks whether a generation still belongs to this cache. After loading a
-    /// value, set `admit` to make that generation reusable by later resolutions.
-    pub fn check_load(&mut self, generation: u64, admit: bool) -> bool {
+impl<T> ApplicationResourceCache<T> {
+    /// Looks up a loaded value by its current generation.
+    pub fn get(&self, generation: u64) -> Option<&T> {
+        self.entries
+            .iter()
+            .find(|entry| entry.generation == generation)?
+            .value
+            .as_ref()
+    }
+
+    /// Checks whether a pending or ready generation still belongs to this cache.
+    pub fn contains_generation(&self, generation: u64) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.generation == generation)
+    }
+
+    /// Admits a value only for a current generation. Returns the previous value
+    /// on success, or the unadmitted value on failure, for release by the caller.
+    pub fn admit(&mut self, generation: u64, value: T) -> Result<Option<T>, T> {
         let Some(entry) = self
             .entries
             .iter_mut()
             .find(|entry| entry.generation == generation)
         else {
-            return false;
+            return Err(value);
         };
-        entry.loaded |= admit;
-        true
+        Ok(entry.value.replace(value))
     }
 
     /// Pending replacements supersede prior loads. Ready hits keep their
@@ -62,7 +87,7 @@ impl ApplicationResourceCache {
     pub fn resolve(
         &mut self,
         resource: ApplicationResourceIdentity<'_>,
-    ) -> Result<ApplicationResourceResolution, ResourceCacheError> {
+    ) -> Result<ApplicationResourceResolution<T>, ResourceCacheError> {
         let (kind, value) = resource.identifier;
         if resource.location.is_empty()
             || resource.revision.is_empty()
@@ -80,7 +105,7 @@ impl ApplicationResourceCache {
                 && entry.variant == resource.variant
         });
         if let Some(index) = index
-            && self.entries[index].loaded
+            && self.entries[index].value.is_some()
             && self.entries[index].revision == resource.revision
         {
             let entry = self.entries.remove(index);
@@ -88,16 +113,16 @@ impl ApplicationResourceCache {
             self.entries.push(entry);
             return Ok(ApplicationResourceResolution {
                 generation,
-                evicted_generation: None,
+                retired: None,
             });
         }
         let generation = self
             .generation
             .checked_add(1)
             .ok_or(ResourceCacheError::GenerationExhausted)?;
-        let evicted_generation = index
+        let retired = index
             .or_else(|| (self.entries.len() == RESOURCE_CACHE_CAPACITY).then_some(0))
-            .map(|index| self.entries.remove(index).generation);
+            .and_then(|index| self.entries.remove(index).value);
         self.generation = generation;
         self.entries.push(Entry {
             identifier: ApplicationIdentifier {
@@ -108,35 +133,32 @@ impl ApplicationResourceCache {
             revision: resource.revision.into(),
             variant: resource.variant.into(),
             generation,
-            loaded: false,
+            value: None,
         });
         Ok(ApplicationResourceResolution {
             generation,
-            evicted_generation,
+            retired,
         })
     }
 
     /// Removes matching resources in recency order, or all resources when the
-    /// identifier is absent. Consume the retired generations before releasing
-    /// their associated values.
+    /// identifier is absent. Return the retired values to the caller for release
+    /// after leaving any synchronization or borrow guard around the cache.
     pub fn invalidate(
         &mut self,
         identifier: Option<(IdentifierKind, &str)>,
-    ) -> Result<Vec<u64>, ResourceCacheError> {
+    ) -> Result<Vec<T>, ResourceCacheError> {
         let identifier = identifier
             .map(|(kind, value)| kind.normalized_value(value).map(|value| (kind, value)))
             .transpose()
             .map_err(|_| ResourceCacheError::InvalidIdentifier)?;
-        let mut evicted = Vec::new();
-        self.entries.retain(|entry| {
-            if identifier.is_some_and(|id| entry.identifier.parts() != id) {
-                true
-            } else {
-                evicted.push(entry.generation);
-                false
-            }
-        });
-        Ok(evicted)
+        Ok(self
+            .entries
+            .extract_if(.., |entry| {
+                identifier.is_none_or(|id| entry.identifier.parts() == id)
+            })
+            .filter_map(|entry| entry.value)
+            .collect())
     }
 }
 
@@ -157,14 +179,19 @@ mod tests {
     fn copies_revisions_and_variants_have_separate_identity() {
         let mut cache = ApplicationResourceCache::default();
         let first = cache.resolve(resource("/first", "1")).unwrap().generation;
-        assert!(cache.check_load(first, true));
+        assert_eq!(cache.admit(first, first), Ok(None));
         assert_eq!(
             cache.resolve(resource("/first", "1")).unwrap().generation,
             first
         );
         let second = cache.resolve(resource("/second", "1")).unwrap().generation;
         let revised = cache.resolve(resource("/first", "2")).unwrap();
-        assert_eq!(revised.evicted_generation, Some(first));
+        assert_eq!(revised.retired, Some(first));
+        assert_eq!(cache.admit(second, second), Ok(None));
+        assert_eq!(
+            cache.admit(revised.generation, revised.generation),
+            Ok(None)
+        );
         let localized = cache
             .resolve(ApplicationResourceIdentity {
                 variant: "icon:ja",
@@ -172,6 +199,7 @@ mod tests {
             })
             .unwrap()
             .generation;
+        assert_eq!(cache.admit(localized, localized), Ok(None));
         let other = cache
             .resolve(ApplicationResourceIdentity {
                 identifier: (IdentifierKind::Bundle, "com.example.other"),
@@ -185,7 +213,8 @@ mod tests {
                 .unwrap(),
             [second, revised.generation, localized]
         );
-        assert!(cache.check_load(other, false));
+        assert!(cache.contains_generation(other));
+        assert!(cache.get(other).is_none());
     }
 
     #[test]
@@ -203,7 +232,7 @@ mod tests {
             .generation;
         assert_eq!(cache.entries[0].identifier.parts(), canonical.identifier);
         assert!(cache.entries[0].identifier.value.capacity() < 4096);
-        assert!(cache.check_load(generation, true));
+        assert_eq!(cache.admit(generation, generation), Ok(None));
         assert_eq!(cache.resolve(canonical).unwrap().generation, generation);
     }
 
@@ -218,16 +247,36 @@ mod tests {
                     .generation
             })
             .collect();
-        assert!(cache.check_load(generations[0], true));
-        cache.resolve(resource("0", "1")).unwrap();
+        for &generation in &generations {
+            if generation != generations[1] {
+                assert_eq!(cache.admit(generation, generation), Ok(None));
+            }
+        }
+        assert_eq!(
+            cache.resolve(resource("0", "1")).unwrap().generation,
+            generations[0]
+        );
         let newest = cache.resolve(resource("new", "1")).unwrap();
-        assert_eq!(newest.evicted_generation, Some(generations[1]));
-        assert!(cache.check_load(generations[0], false));
-        assert!(!cache.check_load(generations[1], false));
+        assert_eq!(newest.retired, None);
+        assert_eq!(
+            cache.admit(generations[1], generations[1]),
+            Err(generations[1])
+        );
+        assert_eq!(cache.admit(newest.generation, newest.generation), Ok(None));
+        let another = cache.resolve(resource("another", "1")).unwrap();
+        assert_eq!(another.retired, Some(generations[2]));
+        assert_eq!(cache.get(generations[0]), Some(&generations[0]));
+        assert!(!cache.contains_generation(generations[2]));
+        assert_eq!(
+            cache.admit(another.generation, another.generation),
+            Ok(None)
+        );
+        let mut expected = generations[3..].to_vec();
+        expected.extend([generations[0], newest.generation, another.generation]);
         let clear = cache.invalidate(None).unwrap();
-        assert_eq!(clear.len(), RESOURCE_CACHE_CAPACITY);
+        assert_eq!(clear, expected);
         for generation in clear {
-            assert!(!cache.check_load(generation, false));
+            assert!(!cache.contains_generation(generation));
         }
     }
 
@@ -235,15 +284,23 @@ mod tests {
     fn pending_replacements_and_invalidation_reject_old_loads_without_aba() {
         let mut cache = ApplicationResourceCache::default();
         let first = cache.resolve(resource("/first", "1")).unwrap().generation;
-        cache.resolve(resource("/other", "1")).unwrap();
-        assert!(cache.check_load(first, false));
-        let replacement = cache.resolve(resource("/first", "1")).unwrap().generation;
-        assert!(!cache.check_load(first, true));
-        assert!(cache.check_load(replacement, true));
-        cache.invalidate(None).unwrap();
-        cache.resolve(resource("/first", "1")).unwrap();
-        assert!(!cache.check_load(first, false));
-        assert!(!cache.check_load(replacement, false));
+        let other = cache.resolve(resource("/other", "1")).unwrap().generation;
+        assert!(cache.contains_generation(first));
+        assert!(cache.get(first).is_none());
+        let replacement = cache.resolve(resource("/first", "1")).unwrap();
+        assert_eq!(replacement.retired, None);
+        assert_eq!(cache.admit(first, first), Err(first));
+        assert_eq!(
+            cache.admit(replacement.generation, replacement.generation),
+            Ok(None)
+        );
+        assert_eq!(cache.invalidate(None).unwrap(), [replacement.generation]);
+        let current = cache.resolve(resource("/first", "1")).unwrap().generation;
+        assert!(current > replacement.generation);
+        for stale in [first, other, replacement.generation] {
+            assert!(!cache.contains_generation(stale));
+            assert_eq!(cache.admit(stale, stale), Err(stale));
+        }
     }
 
     #[test]
@@ -251,13 +308,14 @@ mod tests {
         let mut cache = ApplicationResourceCache::default();
         let resource = resource("/first", "1");
         let first = cache.resolve(resource).unwrap().generation;
-        assert!(cache.check_load(first, true));
+        assert_eq!(cache.admit(first, first), Ok(None));
         for _ in 0..64 {
             let hit = cache.resolve(resource).unwrap();
             assert_eq!(hit.generation, first);
-            assert_eq!(hit.evicted_generation, None);
+            assert_eq!(hit.retired, None);
+            assert_eq!(cache.get(hit.generation), Some(&first));
         }
-        assert!(cache.check_load(first, false));
+        assert_eq!(cache.get(first), Some(&first));
     }
 
     #[test]
@@ -265,13 +323,13 @@ mod tests {
         let mut cache = ApplicationResourceCache::default();
         let initial = resource("/first", "1");
         let first = cache.resolve(initial).unwrap().generation;
-        assert!(cache.check_load(first, true));
+        assert_eq!(cache.admit(first, first), Ok(None));
         cache.generation = u64::MAX;
         assert_eq!(
             cache.resolve(resource("/new", "1")),
             Err(ResourceCacheError::GenerationExhausted)
         );
-        assert!(cache.check_load(first, false));
+        assert_eq!(cache.get(first), Some(&first));
         assert_eq!(cache.resolve(initial).unwrap().generation, first);
         assert_eq!(cache.invalidate(None).unwrap(), [first]);
     }

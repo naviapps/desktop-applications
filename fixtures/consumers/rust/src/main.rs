@@ -69,13 +69,16 @@ fn main() {
         })
         .unwrap()
         .generation;
-    assert!(cache.check_load(generation, false));
+    assert!(cache.contains_generation(generation));
+    assert!(cache.get(generation).is_none());
+    assert_eq!(cache.admit(generation, "fixture-value"), Ok(None));
+    assert_eq!(cache.get(generation), Some(&"fixture-value"));
 
     let invalidation = cache
         .invalidate(Some((normalized.kind, &normalized.value)))
         .unwrap();
-    assert_eq!(invalidation, [generation]);
-    assert!(!cache.check_load(generation, true));
+    assert_eq!(invalidation, ["fixture-value"]);
+    assert_eq!(cache.admit(generation, "stale"), Err("stale"));
 
     #[cfg(target_os = "macos")]
     check_macos_discovery();
