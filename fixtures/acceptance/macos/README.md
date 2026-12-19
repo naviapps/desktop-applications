@@ -85,7 +85,7 @@ trap '/bin/rm -rf "$stage"' EXIT
 vm-runner snapshot-workspace "$sdk" > "$stage/source-snapshot.json"
 test "$(/usr/bin/plutil -extract dirty raw -expect bool -o - "$stage/source-snapshot.json")" = false
 snapshot_sha256=$(/usr/bin/plutil -extract snapshotSha256 raw -expect string -o - "$stage/source-snapshot.json")
-MACOSX_DEPLOYMENT_TARGET=26.0 MISE_SKILLS_AUTO_SYNC=false mise exec -- cargo build \
+MACOSX_DEPLOYMENT_TARGET=26.0 mise exec -- cargo build \
   -p desktop-applications-macos-acceptance --bins --locked --offline \
   --target aarch64-apple-darwin --target-dir "$stage/build"
 vm-runner snapshot-workspace "$sdk" > "$stage/after-build.json"
