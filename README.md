@@ -102,7 +102,7 @@ pass a complete local mirror or bundle to the consumer check.
 For a standalone run, use the SDK Tooling revision pinned in `sdk-tooling.toml`.
 
 ```sh
-mise run sdk-tooling -- rust-c-consumers --language rust --git-source "$mirror"
+mise run sdk-tooling -- rust-consumers --git-source "$mirror"
 ```
 
 Maintainers can dispatch the macOS and Windows distribution checks for a
